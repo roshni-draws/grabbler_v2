@@ -59,8 +59,10 @@ PINNED = [
     ["hammer", "sailor", "highly", "bumble", "submit", "toilet"],
 ]
 MIN_VALID = 30          # spellable real words per set, hidden words included
+STEP_MIN = 4            # familiar stepping-stone words each partner's green pattern must leave
+STEP_RANK = 20          # "familiar" for stepping stones: curated, or a top-20 completion of its 3-letter prefix
 OVERLAPS = (2, 1, 1, 1, 1)  # forced by the giveaway rule; see the docstring
-SEARCH_BUDGET = 60000   # complete partner sets examined per hub
+SEARCH_BUDGET = int(os.environ.get('BUDGET', '60000'))   # complete partner sets examined per hub
 WORD_RE = re.compile(r"^[a-z]{6}$")
 
 # Real but unappealing or uncommon-feeling words never used as hidden words.
@@ -186,7 +188,23 @@ def cube_ok(hub, words):
             return False
     return True
 
-def search(hub, fam, dictionary, common, rnd):
+def valid_words(words, dictionary, common):
+    spell = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes_of(words)])}
+    return {w for w in spell & dictionary if w in common and w not in BLOCK} | set(words)
+
+def stepping(hub, words, valid, familiar):
+    """For each partner: (partner, locked pattern, familiar valid words other than the answer and
+    the partner that fit the greens that partner leaves). After a partner is guessed those
+    cubes lock, so these are the real words still left to try before the answer."""
+    out = []
+    for p in words[1:]:
+        locked = [i for i in range(6) if p[i] == hub[i]]
+        pat = "".join(hub[i] if i in locked else "_" for i in range(6))
+        fits = sorted(w for w in valid if w not in (hub, p) and w in familiar and all(w[i] == hub[i] for i in locked))
+        out.append((p, pat, fits))
+    return out
+
+def search(hub, fam, dictionary, common, rnd, familiar=frozenset()):
     """One partner covers two answer positions, four partners cover one each.
     At every position the four non-covering partners must form one pair plus two
     singles (none equal to the answer's letter), so each cube reads 2,2,1,1."""
@@ -197,8 +215,7 @@ def search(hub, fam, dictionary, common, rnd):
     def n_valid(words):
         key = tuple(sorted(words))
         if key not in cache:
-            spell = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes_of(words)])}
-            cache[key] = len({w for w in spell & dictionary if w in common} | set(words))
+            cache[key] = valid_words(words, dictionary, common)
         return cache[key]
     def partial_ok(chosen):
         # at each position: non-answer letters may repeat at most twice, and at most one pair
@@ -215,6 +232,15 @@ def search(hub, fam, dictionary, common, rnd):
     for p0 in two:
         rest = [i for i in range(6) if p0[i] != hub[i]]
         lists = [rnd.sample(one[i], len(one[i])) for i in rest]
+        if familiar:
+            # steer toward cube letters that spell familiar words fitting p0's greens
+            # (those become the stepping stones after p0 is guessed)
+            locked = [i for i in range(6) if p0[i] == hub[i]]
+            targets = [t for t in familiar if t != hub and t != p0 and all(t[i] == hub[i] for i in locked)]
+            if len(targets) < STEP_MIN:
+                continue
+            wt = lambda w: sum(sum(t[i] == w[i] for t in targets) for i in range(6) if i not in locked) + rnd.random()
+            lists = [sorted(l, key=wt, reverse=True) for l in lists]
         if any(not l for l in lists):
             continue
         stack = [(0, [p0])]
@@ -226,14 +252,18 @@ def search(hub, fam, dictionary, common, rnd):
                 words = [hub] + chosen
                 if len(set(words)) < 6 or not cube_ok(hub, words):
                     continue
-                v = n_valid(words)
+                vs = n_valid(words)
+                v = len(vs)
                 if v < MIN_VALID:
                     continue
-                score = min(v, 80) - 3 * sum(fam[w] for w in chosen)
+                steps = min(len(f) for _, _, f in stepping(hub, words, vs, familiar)) if familiar else STEP_MIN
+                if steps < STEP_MIN:
+                    continue
+                score = min(v, 80) - 3 * sum(fam[w] for w in chosen) + 6 * min(steps, 8)
                 if best_score is None or score > best_score:
                     best, best_score = chosen, score
                 continue
-            for w in lists[k][:40]:
+            for w in lists[k][:int(os.environ.get('WIDTH', '40'))]:
                 if w in chosen:
                     continue
                 nxt = chosen + [w]
@@ -257,6 +287,7 @@ def main():
     # completion list offers ('listed') also counts.
     known = {w for w, (k, r, n, l) in lex.items() if k or l}
     common = known | (CURATED & dictionary)
+    familiar = (CURATED & dictionary) | {w for w in known if lex[w][1] < STEP_RANK}
     # familiarity cost (partner choice only): 0 for curated words, else prefix rank
     fam = {}
     for w in common:
@@ -273,7 +304,7 @@ def main():
         hub = sys.argv[sys.argv.index("--hub") + 1]
         assert WORD_RE.match(hub) and hub in dictionary and hub in common, hub
         for seed in range(int(os.environ.get("TRIES", "6"))):
-            partners = search(hub, fam, dictionary, common, random.Random(seed))
+            partners = search(hub, fam, dictionary, common, random.Random(seed), familiar)
             if not partners:
                 print(f"seed {seed}: no set found"); continue
             words = [hub] + partners
@@ -283,6 +314,8 @@ def main():
             valid = sorted(w for w in raw if (w in words or w in common) and w not in BLOCK)
             print(f"seed {seed}: {words}  overlaps {[overlap(w, hub) for w in partners]}  cubes {cubes}"
                   f"  valid {len(valid)}  blocked {sorted(raw & BLOCK)}  famcost {[fam[w] for w in partners]}")
+            for p, pat, f in stepping(hub, words, set(valid), familiar):
+                print(f"      {p}: {pat.upper()} -> {len(f)}: {' '.join(f)}")
         return
     sets, dropped, removed = [], [], []
     if "--search" not in sys.argv:
@@ -308,7 +341,7 @@ def main():
             break
         if hub not in common or hub not in fam:
             dropped.append((hub, "hub not a familiar dictionary word")); continue
-        partners = search(hub, fam, dictionary, common, rnd)
+        partners = search(hub, fam, dictionary, common, rnd, familiar)
         if not partners:
             dropped.append((hub, f"no partner set meets the rules with {MIN_VALID}+ valid words")); continue
         words = [hub] + partners
@@ -340,6 +373,13 @@ def main():
         print("DROPPED", h, "-", why)
     for h, w in removed:
         print("REMOVED blocked word from valid:", h, w)
+    print(f"\nStepping stones (familiar valid words left by each partner's greens; need {STEP_MIN}+):")
+    for i, st in enumerate(sets):
+        rows = stepping(st["answer"], st["words"], set(st["valid"]), familiar)
+        ok = all(len(f) >= STEP_MIN for _, _, f in rows)
+        print(f"  set {i:2d} {st['answer']:7s} {'PASS' if ok else 'FAIL'}  " +
+              "  ".join(f"{p} {pat.upper()} {len(f)}" for p, pat, f in rows))
+        st["steps_ok"] = ok
 
     out = [{"answer": s["answer"], "words": s["words"], "valid": s["valid"]} for s in sets]
     with open(os.path.join(ROOT, "tools", "sets.json"), "w") as f:

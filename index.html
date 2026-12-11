@@ -60,14 +60,17 @@ h1,h2{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0;text-wrap:
 @keyframes wob{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
 .mood.happy svg{transform:translateY(-3px)}
 .cell{display:grid;place-items:center;height:calc(var(--s,50px) * 1.5);perspective:420px;position:relative;z-index:1;border:0;background:none;padding:0;cursor:pointer;touch-action:none;border-radius:14px}
-.cell.sel{background:var(--card)}
+.cell.sel::before{content:"";position:absolute;left:50%;bottom:3px;width:calc(var(--s,50px) * .7);height:4px;margin-left:calc(var(--s,50px) * -.35);border-radius:2px;background:#111}
 .cell.lock{cursor:default}
-.tilt{width:var(--s,50px);height:var(--s,50px);position:relative;transform-style:preserve-3d;transform:rotateX(-16deg) rotateY(-14deg)}
-.cube{width:100%;height:100%;position:relative;transform-style:preserve-3d}
+.tilt{width:var(--s,50px);height:var(--s,50px);position:relative;-webkit-transform-style:preserve-3d;transform-style:preserve-3d;transform:rotateX(-16deg) rotateY(-14deg)}
+.cube{width:100%;height:100%;position:relative;-webkit-transform-style:preserve-3d;transform-style:preserve-3d}
+/* solid core just inside the faces, in the cube's dark shade: any seam shows colour, never the card */
+.in{position:absolute;inset:2px;background:color-mix(in srgb,var(--c),#111 32%)}
+.cell.lock .in{background:#6CBF66}
 .g{display:inline-block;line-height:1}
 .f:not(.k) .g{visibility:hidden}
 .cube.moving .f .g{visibility:visible}
-.f{position:absolute;inset:0;display:grid;place-items:center;border-radius:12px;font-weight:800;font-size:calc(var(--s,50px) * .5);text-transform:uppercase;color:#111;backface-visibility:hidden;border:1.5px solid rgba(17,17,17,.14);background:var(--c);transition:background-color .3s}
+.f{position:absolute;inset:-1px;display:grid;place-items:center;border-radius:5px;font-weight:800;font-size:calc(var(--s,50px) * .5);text-transform:uppercase;color:#111;-webkit-backface-visibility:hidden;backface-visibility:hidden;border:1px solid rgba(17,17,17,.12);background:var(--c);transition:background-color .3s}
 .f.sd{background:color-mix(in srgb,var(--c),#111 18%)}
 .f.tp{background:color-mix(in srgb,var(--c),#fff 22%)}
 .cell.lock .f{background:var(--mint)}
@@ -276,7 +279,9 @@ $('steps').querySelectorAll('li[data-s]').forEach(li=>li.firstElementChild.inner
 
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const t=new Date();return `${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`};
-const KEY=d=>'tumble2:'+d;
+/* saves are keyed by date AND the day's six words, so a rebuilt set never loads an old game */
+const setHash=i=>hashStr(PUZZLE_SETS[i].words.join(',')).toString(36);
+const KEY=d=>'tumble3:'+d+':'+setHash(dailyPick(d,PUZZLE_SETS.length).set);
 const load=d=>{try{return JSON.parse(localStorage.getItem(KEY(d)))}catch(e){return null}};
 const save=()=>{if(state&&state.mode==='daily'){try{localStorage.setItem(KEY(state.date),JSON.stringify(state))}catch(e){}}};
 
@@ -289,7 +294,7 @@ function newDaily(){const d=today(),p=dailyPick(d,PUZZLE_SETS.length);return fre
 function newPractice(){const r=Math.random;return fresh('practice',today(),Math.floor(r()*PUZZLE_SETS.length),Math.floor(r()*1e9))}
 function fresh(mode,date,set,seed){
   const r=rng(seed^0x5bd1e995);
-  return {mode,date,set,answer:PUZZLE_SETS[set].answer,seed,pos:[0,1,2,3,4,5].map(()=>Math.floor(r()*6)),guesses:[],status:'play'};
+  return {mode,date,set,answer:PUZZLE_SETS[set].answer,wh:setHash(set),seed,pos:[0,1,2,3,4,5].map(()=>Math.floor(r()*6)),guesses:[],status:'play'};
 }
 function setup(s){
   state=s;const P=PUZZLE_SETS[s.set];
@@ -309,7 +314,7 @@ const word=()=>state.pos.map((p,i)=>cubesL[i][p]).join('');
 const locked=()=>[0,1,2,3,4,5].map(i=>state.guesses.some(g=>g.g[i]));
 
 function buildCubes(){
-  $('cubes').innerHTML=cubesL.map((c,i)=>`<button type="button" class="cell" data-i="${i}" style="--c:var(--${COLORS[i]})"><div class="tilt"><div class="cube">${c.map((ch,j)=>`<div class="f" style="transform:${FACE_CSS[j]}translateZ(calc(var(--s,50px)/2))"><span class="g">${ch}</span></div>`).join('')}</div></div></button>`).join('');
+  $('cubes').innerHTML=cubesL.map((c,i)=>`<button type="button" class="cell" data-i="${i}" style="--c:var(--${COLORS[i]})"><div class="tilt"><div class="cube">${FACE_CSS.map(t=>`<div class="in" style="transform:${t}translateZ(calc(var(--s,50px)/2 - 3px))"></div>`).join('')}${c.map((ch,j)=>`<div class="f" style="transform:${FACE_CSS[j]}translateZ(calc(var(--s,50px)/2 - .5px))"><span class="g">${ch}</span></div>`).join('')}</div></div></button>`).join('');
   [...$('cubes').children].forEach((el,i)=>{paint(i);bindCell(el,i)});
   sizeCubes();
 }
@@ -473,11 +478,17 @@ document.addEventListener('keydown',e=>{
 function show(v){$('home').hidden=v!=='home';$('game').hidden=v!=='game';if(v==='home')homeLabel()}
 /* a saved game only loads if it belongs to the puzzle the day maps to now: same set and same
    answer (an older save, or one from before a day's answer changed, starts fresh) */
-const fits=s=>!!(s&&PUZZLE_SETS[s.set]&&s.answer===PUZZLE_SETS[s.set].answer&&(s.mode!=='daily'||s.set===dailyPick(s.date,PUZZLE_SETS.length).set));
-function loadToday(){const s=load(today());return fits(s)&&s.mode==='daily'?s:null}
+const fits=s=>!!(s&&PUZZLE_SETS[s.set]&&s.answer===PUZZLE_SETS[s.set].answer&&s.wh===setHash(s.set)&&(s.mode!=='daily'||s.set===dailyPick(s.date,PUZZLE_SETS.length).set));
+function loadToday(){
+  let s=load(today());
+  /* one-time migration: saves from before the words hash (key tumble2:) were all made on the set
+     that is live now if the answer still matches, so adopt them instead of wiping today's game */
+  if(!s){try{const o=JSON.parse(localStorage.getItem('tumble2:'+today()));const i=dailyPick(today(),PUZZLE_SETS.length).set;
+    if(o&&o.mode==='daily'&&o.set===i&&o.answer===PUZZLE_SETS[i].answer){o.wh=setHash(i);s=o;localStorage.setItem(KEY(today()),JSON.stringify(o));localStorage.removeItem('tumble2:'+today())}}catch(e){}}
+  return fits(s)&&s.mode==='daily'?s:null}
 function homeLabel(){const s=loadToday();$('playLab').textContent=!s?'Play today':s.status==='play'?'Keep going':"See today's result";$('reset1').hidden=!(s&&s.status!=='play')}
 /* replay today: forget today's saved game and start it again at try 1 (no confirm dialogs) */
-function resetToday(){try{localStorage.removeItem(KEY(today()))}catch(e){}setup(newDaily());resetAction();save();show('game');toast('Fresh start')}
+function resetToday(){try{localStorage.removeItem(KEY(today()));localStorage.removeItem('tumble2:'+today())}catch(e){}setup(newDaily());resetAction();save();show('game');toast('Fresh start')}
 function openDaily(){const s=loadToday();const st=s||newDaily();setup(st);if(st.status==='play')resetAction();show('game')}
 let lastFocus=null;
 function openHow(){lastFocus=document.activeElement;$('sheet').hidden=false;$('close').focus()}
