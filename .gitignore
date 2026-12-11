@@ -1,2 +1,2 @@
 .DS_Store
-tools/.lexicon_cache.json
+tools/.lexicon_cache*.json

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the puzzle sets for Tumble (hub-word design, no letter giveaway).
 
-Run with:  python3 -I tools/build_sets.py
+Run with:  python3 -I tools/build_sets.py            (recompute valid words for the fixed sets)
+      or:  python3 -I tools/build_sets.py --search   (search for new sets)
 
 Each set has one fixed answer (the hub word) plus five partner words. Cube i's
 faces are the i-th letters of the six words.
@@ -30,7 +31,7 @@ import itertools, json, math, os, random, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DICT = "/usr/share/dict/words"
-CACHE = os.path.join(ROOT, "tools", ".lexicon_cache.json")
+CACHE = os.path.join(ROOT, "tools", ".lexicon_cache_v3.json")
 
 # Hub answers to try, in daily order. Day 0 (2026-12-10) is the first set kept.
 HUBS = ["palace", "garden", "silver", "candle", "market", "winter", "bottle",
@@ -39,6 +40,24 @@ HUBS = ["palace", "garden", "silver", "candle", "market", "winter", "bottle",
         "dinner", "basket", "carpet", "salmon", "turtle", "pocket", "border",
         "barrel", "wonder", "pencil", "ladder", "kitten", "sister", "tender"]
 MAX_SETS = 14
+# The published puzzles, kept fixed so the daily order never changes. Each entry is
+# [answer, partner1..partner5]. Run with --search to look for new sets instead.
+PINNED = [
+    ["palace", "create", "pretty", "warmer", "boldly", "clutch"],
+    ["garden", "rather", "guitar", "unreal", "cuddle", "cotton"],
+    ["silver", "sailor", "little", "mellow", "larvae", "forget"],
+    ["candle", "temple", "cotton", "dating", "senior", "sudden"],
+    ["market", "badger", "middle", "borrow", "fickle", "plight"],
+    ["winter", "wiggle", "bundle", "poetry", "pallet", "dollar"],
+    ["bottle", "matter", "budget", "policy", "easily", "ensure"],
+    ["ribbon", "gallon", "remove", "bitter", "tablet", "tumble"],
+    ["castle", "bobble", "cowboy", "latest", "fisher", "better"],
+    ["pepper", "pallet", "settle", "gaping", "simple", "dollar"],
+    ["mother", "ladder", "medium", "police", "little", "highly"],
+    ["button", "matter", "binder", "cuddle", "follow", "modern"],
+    ["summer", "senior", "cuddle", "family", "normal", "cancel"],
+    ["hammer", "sailor", "highly", "bumble", "submit", "toilet"],
+]
 MIN_VALID = 30          # spellable real words per set, hidden words included
 OVERLAPS = (2, 1, 1, 1, 1)  # forced by the giveaway rule; see the docstring
 SEARCH_BUDGET = 60000   # complete partner sets examined per hub
@@ -73,7 +92,7 @@ basket casket gasket carpet target garlic harbor barber carton cartel castle hus
 pickle tackle buckle heckle silver sliver shiver liver river cancer dancer lancer answer bakery pantry
 sultry carrot parrot barrel barren garnet hornet cobalt corner border sister mister master faster pastor
 poster roster toaster planet palate parent patent potent lament cement moment parcel pencil pastel pastry
-''')
+'''.split())
 BLOCK = set("""
 faggot fagged nigger niggas nigga wanker wankers bitchy bitches fucker fucked
 fuckup shitty shited pissed pisser titty titties boners humped hooker whores
@@ -92,18 +111,27 @@ def load_dict():
                 words.add(w)
     return words
 
-# For each word: [rank, n]. rank -1 = the macOS lexicon doesn't know it; else its
-# position among completions of its 3-letter prefix (99 = not listed), n = list length.
+# For each word: [known, rank, n, listed].
+#   known: 1 if the macOS spell-checker accepts the word as typed (lowercase), so
+#          names it only accepts capitalised (paris, london) count as unknown;
+#   listed: 1 if the system's word-completion list offers it for its 4-, 5- or
+#          6-letter prefix. That list is everyday vocabulary, so it is the light
+#          familiarity filter for decoys (curated words always pass too);
+#   rank:  position among completions of its 3-letter prefix (99 = not listed),
+#          a familiarity signal used only to choose partners;  n: that list's length.
+# (An earlier version tested "known" by looking for the word among completions of
+#  its own spelling, which misses many ordinary words such as "bullet".)
 JXA = r"""
 ObjC.import('AppKit');ObjC.import('Foundation');
 function run(argv){
  const txt=ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(argv[0],4,null));
- const sc=$.NSSpellChecker.sharedSpellChecker; const cache={}; const out=[];
+ const sc=$.NSSpellChecker.sharedSpellChecker; sc.setLanguage('en'); const cache={}; const out=[];
  const comp=p=>{if(!(p in cache))cache[p]=ObjC.deepUnwrap(sc.completionsForPartialWordRangeInStringLanguageInSpellDocumentWithTag($.NSMakeRange(0,p.length),$(p),'en',0))||[];return cache[p]};
  for(const w of txt.split('\n')){ if(!w) continue;
-  if(comp(w).indexOf(w)<0){out.push(w+' -1 0');continue}
+  const known=sc.checkSpellingOfStringStartingAt($(w),0).location>=w.length?1:0;
   const l3=comp(w.slice(0,3)), a=l3.indexOf(w);
-  out.push(w+' '+(a>=0?a:99)+' '+l3.length); }
+  const listed=[6,5,4].some(n=>comp(w.slice(0,n)).indexOf(w)>=0)?1:0;
+  out.push(w+' '+known+' '+(a>=0?a:99)+' '+l3.length+' '+listed); }
  return out.join('\n');
 }
 """
@@ -129,7 +157,7 @@ def lexicon(words):
             return None
         if out.returncode != 0:
             return None
-    data = {p[0]: [int(p[1]), int(p[2]) if len(p) > 2 else 0] for p in (l.split() for l in out.stdout.splitlines() if l.strip())}
+    data = {p[0]: [int(p[1]), int(p[2]), int(p[3]), int(p[4])] for p in (l.split() for l in out.stdout.splitlines() if len(l.split()) == 5)}
     json.dump(data, open(CACHE, "w"))
     return data
 
@@ -220,11 +248,19 @@ def main():
     lex = lexicon(dictionary)
     if lex is None:
         sys.exit("needs the macOS spell-checker lexicon to choose familiar partners")
-    common = {w for w, (r, n) in lex.items() if r >= 0}
-    # familiarity cost: 0 for curated words, else rank among a full prefix list
+    # common = accepted by the spell-checker as typed, plus curated words. This is a
+    # deliberately light filter: names are already excluded because only lowercase
+    # dictionary entries are loaded, and an obscure but real word is harmless as an
+    # accepted guess, while rejecting an ordinary one (bullet, bomber) is a bug.
+    # The 'listed' flag stays in the cache as a stricter option if ever wanted.
+    # The system 'en' checker rejects some US spellings (goiter, dueler), so a word the
+    # completion list offers ('listed') also counts.
+    known = {w for w, (k, r, n, l) in lex.items() if k or l}
+    common = known | (CURATED & dictionary)
+    # familiarity cost (partner choice only): 0 for curated words, else prefix rank
     fam = {}
     for w in common:
-        r, n = lex[w]
+        k, r, n, l = lex.get(w, [1, 99, 0, 1])
         if w in AVOID:
             continue
         if w in CURATED:
@@ -233,8 +269,26 @@ def main():
             fam[w] = 8 + 2 * r
     pool = sorted(fam)
     rnd = random.Random(2026)
-    sets, dropped = [], []
-    for hub in HUBS:
+    sets, dropped, removed = [], [], []
+    if "--search" not in sys.argv:
+        for words in PINNED:
+            hub, partners = words[0], words[1:]
+            cubes = cubes_of(words)
+            spellable = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes])}
+            raw_valid = spellable & dictionary | set(words)
+            bad = sorted((raw_valid & BLOCK) - set(words))
+            removed += [(hub, w) for w in bad]       # never accepted as a guess
+            valid = sorted(w for w in raw_valid if (w in words or w in common) and w not in BLOCK)
+            assert not (set(words) & BLOCK), hub
+            assert all(WORD_RE.match(w) for w in words + valid), hub
+            assert cube_ok(hub, words), hub
+            assert all(any(w[i] == hub[i] for w in partners) for i in range(6)), hub
+            assert len(valid) >= MIN_VALID, hub
+            sets.append(dict(answer=hub, words=words, cubes=cubes,
+                             distinct=[len(set(c)) for c in cubes], product=product(words),
+                             valid=valid, overlaps=[overlap(w, hub) for w in partners],
+                             obscure_removed=len(raw_valid) - len(valid) - len(bad)))
+    for hub in (HUBS if "--search" in sys.argv else []):
         if len(sets) >= MAX_SETS:
             break
         if hub not in common or hub not in fam:
@@ -269,6 +323,8 @@ def main():
         print(f"        decoys: {' '.join(dec)}")
     for h, why in dropped:
         print("DROPPED", h, "-", why)
+    for h, w in removed:
+        print("REMOVED blocked word from valid:", h, w)
 
     out = [{"answer": s["answer"], "words": s["words"], "valid": s["valid"]} for s in sets]
     with open(os.path.join(ROOT, "tools", "sets.json"), "w") as f:
