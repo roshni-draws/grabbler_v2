@@ -44,7 +44,7 @@ MAX_SETS = 14
 # [answer, partner1..partner5]. Run with --search to look for new sets instead.
 PINNED = [
     ["palace", "create", "pretty", "warmer", "boldly", "clutch"],
-    ["garden", "rather", "guitar", "unreal", "cuddle", "cotton"],
+    ["enigma", "engine", "boiler", "target", "become", "pagoda"],  # day 1 (2026-12-11); replaced garden at the user's request
     ["silver", "sailor", "little", "mellow", "larvae", "forget"],
     ["candle", "temple", "cotton", "dating", "senior", "sudden"],
     ["market", "badger", "middle", "borrow", "fickle", "plight"],
@@ -269,6 +269,21 @@ def main():
             fam[w] = 8 + 2 * r
     pool = sorted(fam)
     rnd = random.Random(2026)
+    if "--hub" in sys.argv:                    # search one answer, print, write nothing
+        hub = sys.argv[sys.argv.index("--hub") + 1]
+        assert WORD_RE.match(hub) and hub in dictionary and hub in common, hub
+        for seed in range(int(os.environ.get("TRIES", "6"))):
+            partners = search(hub, fam, dictionary, common, random.Random(seed))
+            if not partners:
+                print(f"seed {seed}: no set found"); continue
+            words = [hub] + partners
+            cubes = cubes_of(words)
+            spellable = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes])}
+            raw = spellable & dictionary | set(words)
+            valid = sorted(w for w in raw if (w in words or w in common) and w not in BLOCK)
+            print(f"seed {seed}: {words}  overlaps {[overlap(w, hub) for w in partners]}  cubes {cubes}"
+                  f"  valid {len(valid)}  blocked {sorted(raw & BLOCK)}  famcost {[fam[w] for w in partners]}")
+        return
     sets, dropped, removed = [], [], []
     if "--search" not in sys.argv:
         for words in PINNED:
