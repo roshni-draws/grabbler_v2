@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Build the puzzle sets for Tumble (hub-word design, no letter giveaway).
+
+Run with:  python3 -I tools/build_sets.py
+
+Each set has one fixed answer (the hub word) plus five partner words. Cube i's
+faces are the i-th letters of the six words.
+
+Rules every published set meets:
+  * every cube shows at least 4 distinct letters, and the answer's letter is
+    never the single most frequent letter on its cube (it ties or is beaten);
+  * every answer position is covered by a partner (same letter, same position);
+  * at least MIN_VALID real six-letter words can be spelled (hidden words included),
+    with decoys limited to familiar words;
+  * every word is exactly six lowercase letters a-z; no blocklisted word is spellable.
+
+Why the partners overlap the answer by 2,1,1,1,1: if two partners shared the
+answer's letter at the same position, that cube would hold it three times, and
+"not the most frequent" would then need another letter three times, leaving only
+two distinct letters. So each position is covered by exactly one partner, the
+overlaps sum to 6, and with five partners that means one overlaps by 2 and four
+by 1. Each cube then reads answer x2, decoy x2, single, single.
+
+Steps: load six-letter dictionary words; ask the macOS spell-checker which are
+common and how familiar (cached in tools/.lexicon_cache.json); for each hub,
+search partners under the rules above, maximising valid words and familiarity;
+check the blocklist; write tools/sets.json and the PUZZLE_SETS block in index.html.
+"""
+import itertools, json, math, os, random, re, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DICT = "/usr/share/dict/words"
+CACHE = os.path.join(ROOT, "tools", ".lexicon_cache.json")
+
+# Hub answers to try, in daily order. Day 0 (2026-12-10) is the first set kept.
+HUBS = ["palace", "garden", "silver", "candle", "market", "winter", "bottle",
+        "ribbon", "castle", "pirate", "butter", "rocket", "pepper", "mother",
+        "button", "summer", "parrot", "hammer", "letter", "master", "copper",
+        "dinner", "basket", "carpet", "salmon", "turtle", "pocket", "border",
+        "barrel", "wonder", "pencil", "ladder", "kitten", "sister", "tender"]
+MAX_SETS = 14
+MIN_VALID = 30          # spellable real words per set, hidden words included
+OVERLAPS = (2, 1, 1, 1, 1)  # forced by the giveaway rule; see the docstring
+SEARCH_BUDGET = 60000   # complete partner sets examined per hub
+WORD_RE = re.compile(r"^[a-z]{6}$")
+
+# Real but unappealing or uncommon-feeling words never used as hidden words.
+AVOID = set('phlegm sienna acumen gluten tattoo bummer isthmi puisne gnomon zoster'.split())
+
+# Hand-picked everyday words; partners from here are preferred.
+CURATED = set('''
+garden planet silver candle window basket bottle castle copper cotton dinner doctor family finger flower
+forest friend frozen golden guitar hammer helmet hunter island jacket jungle kitten ladder letter lizard
+market meadow mirror monkey mother number orange parrot pencil pepper pickle pillow pirate pocket potato
+puzzle rabbit rocket saddle salmon simple singer sister smooth spider spring summer sunset tablet tennis
+ticket tomato turtle valley violin walnut winter wizard yellow zipper anchor autumn banana beacon bridge
+bubble butter camera carpet cherry circle cookie dragon engine falcon fabric farmer gentle ginger hollow
+honest insect kettle marble meteor mitten muffin napkin needle noodle oyster paddle palace pastry pebble
+pigeon plenty pretty purple riddle ribbon shadow silent sketch socket stripe tender thirst timber toffee
+travel trophy tunnel velvet voyage waffle walrus wander warmth weekly wicked willow wonder breeze cactus
+canyon carrot cheese cloudy comedy crayon custom dancer donkey eleven empire famous fiddle frosty gravel
+harbor hockey humble jersey kernel launch legend locket lumber magnet mellow mighty minute moment narrow
+nickel nimble oxygen pantry parade pardon peanut people picnic powder radish random reason recipe rescue
+rhythm rubber rustic safari salute sample shovel signal sleepy slider spirit splash sponge sprout squash
+stream street string studio summit switch symbol talent teapot temple thread throne tongue toucan unlock
+useful vanish vessel violet visual wallet wiggle winner wobble wombat zigzag beetle bonnet bounce button
+cavern circus coffee cosmic desert dollar escape galaxy hermit jumble lagoon mosaic nectar nugget prince
+rascal ripple stitch tumble tuxedo yogurt police malice parade palate salad ballet bullet bucket mallet
+pallet battle cattle kitten mitten bitter better letter matter hammer hamper damper camper banner dinner
+manner tanner winner summer simmer dimmer hummer bottle settle kettle little middle cuddle muddle puddle
+saddle candle handle bundle tunnel funnel kennel rocket pocket locket socket jacket racket ticket wicket
+basket casket gasket carpet target garlic harbor barber carton cartel castle hustle rustle muscle tickle
+pickle tackle buckle heckle silver sliver shiver liver river cancer dancer lancer answer bakery pantry
+sultry carrot parrot barrel barren garnet hornet cobalt corner border sister mister master faster pastor
+poster roster toaster planet palate parent patent potent lament cement moment parcel pencil pastel pastry
+''')
+BLOCK = set("""
+faggot fagged nigger niggas nigga wanker wankers bitchy bitches fucker fucked
+fuckup shitty shited pissed pisser titty titties boners humped hooker whores
+whored retard spazzy spazes cunted cuntly dickey dildos dykish dyking rapist
+raping molest incest gaysex coitus semens sodomy sodomie skanky sluts slutty
+bimbos negros negroe kaffir coolie gringo honkey honkie redskin wetback chinks
+gypped gyppos pornos jizzed queefs tranny twinks peckers pecker cocked cocker
+""".split())
+
+def load_dict():
+    words = set()
+    with open(DICT, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            w = line.strip()
+            if WORD_RE.match(w):
+                words.add(w)
+    return words
+
+# For each word: [rank, n]. rank -1 = the macOS lexicon doesn't know it; else its
+# position among completions of its 3-letter prefix (99 = not listed), n = list length.
+JXA = r"""
+ObjC.import('AppKit');ObjC.import('Foundation');
+function run(argv){
+ const txt=ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(argv[0],4,null));
+ const sc=$.NSSpellChecker.sharedSpellChecker; const cache={}; const out=[];
+ const comp=p=>{if(!(p in cache))cache[p]=ObjC.deepUnwrap(sc.completionsForPartialWordRangeInStringLanguageInSpellDocumentWithTag($.NSMakeRange(0,p.length),$(p),'en',0))||[];return cache[p]};
+ for(const w of txt.split('\n')){ if(!w) continue;
+  if(comp(w).indexOf(w)<0){out.push(w+' -1 0');continue}
+  const l3=comp(w.slice(0,3)), a=l3.indexOf(w);
+  out.push(w+' '+(a>=0?a:99)+' '+l3.length); }
+ return out.join('\n');
+}
+"""
+
+def lexicon(words):
+    if os.path.exists(CACHE):
+        try:
+            data = json.load(open(CACHE))
+            if set(data) >= set(words):
+                return data
+        except Exception:
+            pass
+    if sys.platform != "darwin":
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        js, lst = os.path.join(d, "c.js"), os.path.join(d, "w.txt")
+        open(js, "w").write(JXA)
+        open(lst, "w").write("\n".join(sorted(words)) + "\n")
+        try:
+            out = subprocess.run(["osascript", "-l", "JavaScript", js, lst],
+                                 capture_output=True, text=True, timeout=1800)
+        except Exception:
+            return None
+        if out.returncode != 0:
+            return None
+    data = {p[0]: [int(p[1]), int(p[2]) if len(p) > 2 else 0] for p in (l.split() for l in out.stdout.splitlines() if l.strip())}
+    json.dump(data, open(CACHE, "w"))
+    return data
+
+def overlap(a, b):
+    return sum(x == y for x, y in zip(a, b))
+
+def cubes_of(words):
+    return ["".join(w[i] for w in words) for i in range(6)]
+
+def product(words):
+    p = 1
+    for c in cubes_of(words):
+        p *= len(set(c))
+    return p
+
+def cube_ok(hub, words):
+    """>=4 distinct letters and the answer's letter never the single most frequent."""
+    for i, c in enumerate(cubes_of(words)):
+        cnt = {}
+        for ch in c:
+            cnt[ch] = cnt.get(ch, 0) + 1
+        if len(cnt) < 4:
+            return False
+        a = cnt[hub[i]]
+        if not any(v >= a for ch, v in cnt.items() if ch != hub[i]):
+            return False
+    return True
+
+def search(hub, fam, dictionary, common, rnd):
+    """One partner covers two answer positions, four partners cover one each.
+    At every position the four non-covering partners must form one pair plus two
+    singles (none equal to the answer's letter), so each cube reads 2,2,1,1."""
+    pool = [w for w in fam if w != hub]
+    two = [w for w in pool if overlap(w, hub) == 2]
+    one = {i: [w for w in pool if overlap(w, hub) == 1 and w[i] == hub[i]] for i in range(6)}
+    cache = {}
+    def n_valid(words):
+        key = tuple(sorted(words))
+        if key not in cache:
+            spell = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes_of(words)])}
+            cache[key] = len({w for w in spell & dictionary if w in common} | set(words))
+        return cache[key]
+    def partial_ok(chosen):
+        # at each position: non-answer letters may repeat at most twice, and at most one pair
+        for i in range(6):
+            cnt = {}
+            for w in chosen:
+                if w[i] != hub[i]:
+                    cnt[w[i]] = cnt.get(w[i], 0) + 1
+            if any(v > 2 for v in cnt.values()) or sum(v == 2 for v in cnt.values()) > 1:
+                return False
+        return True
+    best, best_score, examined = None, None, 0
+    rnd.shuffle(two)
+    for p0 in two:
+        rest = [i for i in range(6) if p0[i] != hub[i]]
+        lists = [rnd.sample(one[i], len(one[i])) for i in rest]
+        if any(not l for l in lists):
+            continue
+        stack = [(0, [p0])]
+        per_p0 = 0
+        while stack and per_p0 < SEARCH_BUDGET // max(1, len(two)) + 200:
+            k, chosen = stack.pop()
+            if k == 4:
+                examined += 1; per_p0 += 1
+                words = [hub] + chosen
+                if len(set(words)) < 6 or not cube_ok(hub, words):
+                    continue
+                v = n_valid(words)
+                if v < MIN_VALID:
+                    continue
+                score = min(v, 80) - 3 * sum(fam[w] for w in chosen)
+                if best_score is None or score > best_score:
+                    best, best_score = chosen, score
+                continue
+            for w in lists[k][:40]:
+                if w in chosen:
+                    continue
+                nxt = chosen + [w]
+                if partial_ok(nxt):
+                    stack.append((k + 1, nxt))
+        if examined >= SEARCH_BUDGET:
+            break
+    return best
+
+def main():
+    dictionary = load_dict()
+    lex = lexicon(dictionary)
+    if lex is None:
+        sys.exit("needs the macOS spell-checker lexicon to choose familiar partners")
+    common = {w for w, (r, n) in lex.items() if r >= 0}
+    # familiarity cost: 0 for curated words, else rank among a full prefix list
+    fam = {}
+    for w in common:
+        r, n = lex[w]
+        if w in AVOID:
+            continue
+        if w in CURATED:
+            fam[w] = 0
+        elif r <= 6 and n >= 15 and not w.endswith("s") and not w.endswith("ed"):
+            fam[w] = 8 + 2 * r
+    pool = sorted(fam)
+    rnd = random.Random(2026)
+    sets, dropped = [], []
+    for hub in HUBS:
+        if len(sets) >= MAX_SETS:
+            break
+        if hub not in common or hub not in fam:
+            dropped.append((hub, "hub not a familiar dictionary word")); continue
+        partners = search(hub, fam, dictionary, common, rnd)
+        if not partners:
+            dropped.append((hub, f"no partner set meets the rules with {MIN_VALID}+ valid words")); continue
+        words = [hub] + partners
+        cubes = cubes_of(words)
+        spellable = {"".join(p) for p in itertools.product(*[sorted(set(c)) for c in cubes])}
+        raw_valid = spellable & dictionary | set(words)
+        bad = sorted(raw_valid & BLOCK)
+        if bad:
+            dropped.append((hub, "blocked word(s): " + ", ".join(bad))); continue
+        valid = sorted(w for w in raw_valid if w in words or w in common)
+        # hard checks
+        assert all(WORD_RE.match(w) for w in words + valid), hub
+        assert cube_ok(hub, words), hub
+        assert all(any(w[i] == hub[i] for w in partners) for i in range(6)), hub
+        assert len(valid) >= MIN_VALID, hub
+        sets.append(dict(answer=hub, words=words, cubes=cubes,
+                         distinct=[len(set(c)) for c in cubes], product=product(words),
+                         valid=valid, overlaps=[overlap(w, hub) for w in partners],
+                         obscure_removed=len(raw_valid) - len(valid)))
+
+    for i, s in enumerate(sets):
+        dec = [w for w in s["valid"] if w not in s["words"]]
+        print(f"set {i:2d}: answer {s['answer']}  partners " +
+              " ".join(f"{w}({o})" for w, o in zip(s["words"][1:], s["overlaps"])))
+        print(f"        cubes {' '.join(s['cubes'])}  distinct {s['distinct']}  product {s['product']}"
+              f"  valid {len(s['valid'])} (decoys {len(dec)}, obscure removed {s['obscure_removed']})")
+        print(f"        decoys: {' '.join(dec)}")
+    for h, why in dropped:
+        print("DROPPED", h, "-", why)
+
+    out = [{"answer": s["answer"], "words": s["words"], "valid": s["valid"]} for s in sets]
+    with open(os.path.join(ROOT, "tools", "sets.json"), "w") as f:
+        json.dump(out, f, indent=1)
+    page = os.path.join(ROOT, "index.html")
+    if os.path.exists(page):
+        html = open(page, encoding="utf-8").read()
+        block = "const PUZZLE_SETS=" + json.dumps(out, separators=(",", ":")) + ";"
+        new, n = re.subn(r"/\*SETS\*/.*?/\*END\*/", lambda m: "/*SETS*/" + block + "/*END*/", html, flags=re.S)
+        if n == 1:
+            open(page, "w", encoding="utf-8").write(new)
+            print("updated index.html")
+        else:
+            print("index.html has no /*SETS*/.../*END*/ block; skipped")
+
+if __name__ == "__main__":
+    main()

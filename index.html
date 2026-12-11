@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tumble daily cubes</title>
+<meta name="claude:search" content="Tumble is a daily word puzzle played with six 3D letter cubes. Turn each cube by tapping or swiping to spell a real six-letter word, and crack the hidden word of the day in five tries as correct cubes lock green. It looks like a playful pastel app with little hand-drawn cube characters, rounded cards and a calendar-style guess history. A daily word game, letter-cube puzzle or word-guessing game with a practice mode.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a playful pocket game, cheerful but tidy
+   IDEA a shelf of six little cube buddies with moods, like a pastel mood-tracker app
+   PICTURE the six 3D letter cubes with their faces above them; on the start screen a pile of tumbling face-shapes
+   COLOUR always light (the pastels and black strokes are drawn for it): lavender ground, white cards, pastel blocks (lilac, peach, yellow, sky, pink, coral), mint for locked, black pills
+   TYPE Inter Tight 800 tight headlines + Inter Tight 500/600 text
+   LAYOUT one phone-width app column: title, cubes, submit, bento of try/lock cards, calendar of guesses; centred on desktop */
+:root{color-scheme:light;--bg:#E9E6F2;--app:#FFFFFF;--card:#F5F3FA;--ink:#111111;--mute:#6B6779;--line:#E4E1EC;--btn:#111111;--btnInk:#FFFFFF;--grey:#ECEAF1;--greyInk:#4D4960;--mint:#A8E6A1;--lilac:#C9B6F2;--peach:#F5A27A;--sun:#F7D44C;--sky:#9CC7F2;--pink:#F4A6C8;--coral:#F26B5B}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Inter Tight",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+.wrap{min-height:100%;display:flex;justify-content:center;align-items:flex-start;padding:16px}
+.app{width:100%;max-width:440px;background:var(--app);border-radius:28px;padding:18px 18px 22px;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.app:has(#home:not([hidden])){min-height:min(calc(100svh - 32px),900px);padding-bottom:0}
+#home:not([hidden]){flex:1;display:flex;flex-direction:column}
+.view[hidden]{display:none}
+h1,h2{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0;text-wrap:balance}
+.hero h1{font-size:clamp(40px,11vw,52px);margin:22px 4px 14px}
+.lede{color:var(--mute);margin:0 4px 20px;max-width:30ch}
+.intro{margin:auto 0;padding-block:8px 4px}
+.hero .pill{align-self:flex-start}
+.hero .chips{margin-top:10px}
+.pill{display:inline-flex;align-items:center;gap:12px;min-height:52px;border:0;border-radius:999px;background:var(--btn);color:var(--btnInk);font-weight:700;font-size:17px;padding:6px 6px 6px 22px;cursor:pointer}
+.pill .arr{width:40px;height:40px;border-radius:50%;background:var(--btnInk);color:var(--btn);display:grid;place-items:center}
+.pill .arr svg{width:18px;height:18px}
+.pill:hover{filter:brightness(1.15)}
+.pill:active{transform:scale(.98)}
+.pill[disabled]{opacity:.35;cursor:default}
+.ghost{min-height:44px;border:1.5px solid var(--line);background:var(--app);border-radius:999px;padding:8px 16px;font-weight:600;cursor:pointer}
+.ghost:hover{background:var(--card)}
+:focus-visible{outline:3px solid #7B61D9;outline-offset:3px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 4px 0}
+.pile{display:block;width:calc(100% + 36px);aspect-ratio:400/430;margin:0 -18px;padding-top:12px;height:auto;flex:none}
+.pile g.t{animation:drop .9s cubic-bezier(.3,1.4,.5,1) both;transform-box:view-box}
+@keyframes drop{from{transform:translateY(-320px);opacity:0}}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.top h2{font-size:22px;flex:1}
+.top .sub{display:block;font-size:13px;font-weight:600;color:var(--mute);letter-spacing:0}
+.round{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:var(--app);display:grid;place-items:center;cursor:pointer;font-weight:800;font-size:18px}
+.round svg{width:18px;height:18px}
+.ask{font-size:clamp(28px,8vw,34px);margin:14px 2px 4px}
+.board{position:relative;margin:10px 0 4px;padding:10px 0 6px}
+.moods,.cubes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.mood{display:grid;place-items:center;height:42px}
+.mood svg{width:38px;height:38px;transition:transform .3s}
+.mood.shock svg{animation:wob .5s ease-in-out 2}
+@keyframes wob{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+.mood.happy svg{transform:translateY(-3px)}
+.cell{display:grid;place-items:center;height:calc(var(--s,50px) * 1.5);perspective:420px;position:relative;z-index:1;border:0;background:none;padding:0;cursor:pointer;touch-action:none;border-radius:14px}
+.cell.sel{background:var(--card)}
+.cell.lock{cursor:default}
+.tilt{width:var(--s,50px);height:var(--s,50px);position:relative;transform-style:preserve-3d;transform:rotateX(-16deg) rotateY(-14deg)}
+.cube{width:100%;height:100%;position:relative;transform-style:preserve-3d}
+.g{display:inline-block;line-height:1}
+.f:not(.k) .g{visibility:hidden}
+.cube.moving .f .g{visibility:visible}
+.f{position:absolute;inset:0;display:grid;place-items:center;border-radius:12px;font-weight:800;font-size:calc(var(--s,50px) * .5);text-transform:uppercase;color:#111;backface-visibility:hidden;border:1.5px solid rgba(17,17,17,.14);background:var(--c);transition:background-color .3s}
+.f.sd{background:color-mix(in srgb,var(--c),#111 18%)}
+.f.tp{background:color-mix(in srgb,var(--c),#fff 22%)}
+.cell.lock .f{background:var(--mint)}
+.cell.lock .f.sd{background:#86CF7E}
+.cell.lock .f.tp{background:#C4F0BF}
+.cell.lock::after{content:"";position:absolute;z-index:2;right:calc(50% - var(--s,50px) / 2 - 7px);top:calc(50% - var(--s,50px) / 2 - 9px);width:16px;height:16px;box-shadow:0 0 0 2px #fff;background-size:16px 16px!important;border-radius:50%;background:#111 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-4.8' fill='none' stroke='%23A8E6A1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.confetti{position:absolute;left:0;right:0;top:62%;height:0;z-index:3;pointer-events:none}
+.confetti svg{position:absolute;left:50%;top:0;width:24px;height:24px;margin:-12px;filter:drop-shadow(0 1px 0 rgba(17,17,17,.18))}
+.shake{animation:shk .45s}
+@keyframes shk{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.hint{font-size:13px;color:var(--mute);text-align:center;margin:6px 0 14px}
+.toast{position:absolute;left:50%;top:-6px;transform:translate(-50%,-6px);background:var(--btn);color:var(--btnInk);border-radius:999px;padding:8px 16px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:.2s;white-space:nowrap;z-index:5}
+.toast.on{opacity:1;transform:translate(-50%,-16px)}
+.go{display:flex;justify-content:center}
+.go .pill{width:100%;justify-content:space-between}
+.bento{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}
+.tile{border-radius:22px;padding:14px 16px;color:#111}
+.tile .lab{font-size:13px;font-weight:600;opacity:.75}
+.tile .big{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.tile .big small{font-size:18px;font-weight:700}
+.dots{display:flex;gap:5px;margin-top:6px}
+.dots i{width:12px;height:12px;border-radius:50%;border:1.5px solid #111}
+.dots i.u{background:#111}
+.cal{background:var(--card);border-radius:22px;padding:14px 14px 12px;margin-top:10px}
+.cal h3{margin:0 0 10px;font-size:15px;font-weight:700;display:flex;justify-content:space-between}
+.cal h3 span{color:var(--mute);font-weight:600}
+.row{display:grid;grid-template-columns:18px repeat(6,minmax(0,1fr));gap:6px;align-items:center;margin-bottom:6px}
+.row b{font-size:13px;color:var(--mute);font-weight:600}
+.sq{aspect-ratio:1;border-radius:10px;display:grid;place-items:center;font-weight:800;text-transform:uppercase;font-size:18px;position:relative;max-height:46px}
+.sq.e{border:1.5px dashed var(--line)}
+.sq.n{background:var(--grey);color:var(--greyInk)}
+.sq.y{background:var(--mint);color:#111}
+.sq.y::after{content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:#111}
+.end{border-radius:24px;padding:18px;margin-top:4px;color:#111}
+.end h2{font-size:30px}
+.end p{margin:6px 0 0}
+.score{font-size:clamp(56px,17vw,72px);font-weight:800;letter-spacing:-.04em;line-height:1;margin:10px 0 2px}
+.score small{font-size:22px}
+.ans{display:flex;gap:5px;margin:12px 0 4px}
+.ans span{flex:1;aspect-ratio:1;max-width:46px;border-radius:10px;background:#fff;display:grid;place-items:center;font-weight:800;font-size:20px;text-transform:uppercase;border:1.5px solid #111}
+.six{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.six span{border-radius:999px;padding:5px 12px;font-weight:700;font-size:15px;background:rgba(255,255,255,.7);border:1.5px solid rgba(17,17,17,.2)}
+.six span.a{background:#111;color:#fff;border-color:#111}
+.endbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.linkbtn{background:none;border:0;padding:10px 0;min-height:44px;font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;color:#111}
+.next{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.endbtns .ghost{background:rgba(255,255,255,.8);border-color:rgba(17,17,17,.25);color:#111}
+.next{font-size:13px;margin-top:10px;opacity:.75}
+.sheet{position:fixed;inset:0;background:rgba(22,20,29,.45);display:grid;place-items:end center;z-index:20;padding:12px}
+.sheet[hidden]{display:none}
+.sheet .in{background:var(--app);border-radius:28px;max-width:440px;width:100%;padding:22px 20px 20px;max-height:92%;overflow:auto}
+.sheet h2{font-size:30px;margin-bottom:12px}
+.steps{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;background:var(--card);border-radius:18px;padding:10px 12px}
+.steps svg{width:34px;height:34px}
+.ex{display:flex;gap:5px;margin:6px 0 2px}
+.ex .sq{width:32px;font-size:15px}
+@media(max-height:720px){.hero h1{font-size:36px;margin-top:10px}.lede{display:none}}
+@media(min-width:700px){.wrap{align-items:center}.sheet{place-items:center}}
+@media(prefers-reduced-motion:reduce){.pile g.t,.shake,.mood.shock svg{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap"><main class="app">
+
+<section class="view hero" id="home">
+  <div class="intro">
+  <h1>Can you crack today's cubes?</h1>
+  <p class="lede">Six letter cubes, one hidden word, five tries. Turn the cubes, spell real words, and watch the right ones lock.</p>
+  <button class="pill" id="play" type="button"><span id="playLab">Play today</span><span class="arr"><svg viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+  <div class="chips">
+    <button class="ghost" id="practice" type="button">Practice puzzle</button>
+    <button class="ghost" id="how1" type="button">How to play</button>
+    <button class="ghost" id="reset1" type="button" hidden>Reset today</button>
+  </div>
+  </div>
+  <svg class="pile" id="pile" viewBox="0 0 400 430" aria-hidden="true"></svg>
+</section>
+
+<section class="view" id="game" hidden>
+  <div class="top">
+    <button class="round" id="back" type="button" aria-label="Back to start"><svg viewBox="0 0 18 18"><path d="M11 3.5L5.5 9l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h2>Tumble <span class="sub" id="when"></span></h2>
+    <button class="round" id="how2" type="button" aria-label="How to play">?</button>
+  </div>
+  <h2 class="ask" id="ask">Spell a word to start</h2>
+  <div class="board" id="board">
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="moods" id="moods" aria-hidden="true"></div>
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+    <div class="cubes" id="cubes" role="group" aria-label="Letter cubes"></div>
+  </div>
+  <p class="hint">Swipe a cube up, down, left or right to turn it. A tap rolls it up.</p>
+  <div id="action">
+    <div class="go"><button class="pill" id="submit" type="button"><span>Lock in <span id="cur"></span></span><span class="arr"><svg viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+  </div>
+  <div class="bento">
+    <div class="tile" style="background:var(--lilac)"><div class="lab">Tries</div><div class="big" id="tryBig">Try 1 <small>of 5</small></div><div class="dots" id="dots"></div></div>
+    <div class="tile" style="background:var(--peach)"><div class="lab">Cubes locked</div><div class="big" id="lockBig">0<small>/6</small></div><div class="lab" id="lockSub">No greens yet</div></div>
+  </div>
+  <div class="cal">
+    <h3>Guess history <span id="calSub"></span></h3>
+    <div id="hist"></div>
+  </div>
+</section>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="howT">
+  <div class="in">
+    <h2 id="howT">How to play</h2>
+    <ul class="steps" id="steps">
+      <li data-m="sleepy" data-c="lilac" data-s="0"><div></div><div>Six cubes sit in a row. Each cube has six letters, one on every face.</div></li>
+      <li><div><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="11" y="11" width="18" height="18" rx="5" fill="var(--sky)"/><path d="M20 3v5M17 5.5l3-3 3 3M20 37v-5M17 34.5l3 3 3-3M3 20h5M5.5 17l-3 3 3 3M37 20h-5M34.5 17l3 3-3 3" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div>Swipe a cube up or down to roll it, or left or right to spin it. Every cube has six faces, so turn both ways to find them all. A tap rolls it up. On a keyboard: ←/→ pick a cube, ↑/↓ roll it, Shift+←/→ or A/D spin it, and Enter locks in your word.</div></li>
+      <li data-m="sleepy" data-c="sun" data-s="2"><div></div><div>Your guess must be a real six-letter word. A made-up word shakes the row and costs no try.</div></li>
+      <li data-m="happy" data-c="mint" data-s="1"><div></div><div>A cube turns green and locks when its letter is in the right spot. Grey means that letter is wrong for that spot.
+        <div class="ex"><span class="sq y">c</span><span class="sq n">a</span><span class="sq y">n</span><span class="sq n">d</span><span class="sq n">l</span><span class="sq y">e</span></div></div></li>
+      <li data-m="happy" data-c="peach" data-s="4"><div></div><div>The cubes can spell lots of words, but only one is today's answer. Five of the hidden words are its cousins, sharing some letters in the same spots. Crack it in five tries. Fewer tries and more greens on your first guess score higher.</div></li>
+    </ul>
+    <button class="pill" id="close" type="button"><span>Got it</span><span class="arr"><svg viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+  </div>
+</div>
+
+</main></div>
+
+<script>
+/*SETS*/const PUZZLE_SETS=[{"answer":"palace","words":["palace","create","pretty","warmer","boldly","clutch"],"valid":["balder","baldly","barter","bleach","boldly","border","breach","breath","calmer","calmly","carder","clutch","colder","coldly","colter","create","crutch","palace","palate","parter","partly","polder","porter","portly","pouter","preach","pretty","warmer","warmly","warmth","wormer","wreath","wretch"]},{"answer":"garden","words":["garden","rather","guitar","unreal","cuddle","cotton"],"valid":["carder","careen","career","cartel","carton","cattle","coddle","cordon","cotton","cuddle","curdle","cutter","gaiter","garden","garter","gather","goiter","gotten","guider","guidon","guitar","gutter","raider","rather","rattan","ratter","rattle","rotten","rudder","unreal","unreel"]},{"answer":"silver","words":["silver","sailor","little","mellow","larvae","forget"],"valid":["faller","fallow","falter","fatter","fellow","fervor","fetter","filler","fillet","filter","fitter","follow","forger","forget","forgot","larvae","latter","letter","litter","little","loiter","mailer","mallee","mallet","mallow","matter","mellow","melter","merger","mettle","millet","mortar","mottle","sailer","sailor","sallee","sallow","salver","salvor","seller","serger","server","settee","setter","settle","silver","sitter","solver","sorter"]},{"answer":"candle","words":["candle","temple","cotton","dating","senior","sudden"],"valid":["camper","candle","candor","canine","canter","canton","cantor","cation","cattle","center","coddle","coming","condor","cotton","cuddle","cutter","dampen","damper","dander","dating","denier","dodder","doting","dotter","dumper","sadden","saddle","sample","sander","santon","sender","senile","senior","settee","setter","settle","sodden","sudden","sunder","tamper","tampon","tatter","tattle","temper","temple","tender","tendon","toddle","totter","tuning"]},{"answer":"market","words":["market","badger","middle","borrow","fickle","plight"],"valid":["backer","badger","barker","barrow","bicker","bidder","birder","blight","border","borrow","fairer","farrow","fickle","fiddle","fidget","flight","fodder","forger","forget","forgot","madder","marker","market","marrow","middle","midget","mirror","mocker","packer","packet","paddle","parrot","picker","picket","pickle","plight","pocket"]},{"answer":"winter","words":["winter","wiggle","bundle","poetry","pallet","dollar"],"valid":["balder","baldly","baller","ballet","banger","bangle","banter","bigger","biller","billet","binder","boggle","boldly","bugler","bundle","bungee","bungle","dagger","dander","danger","dangle","dieter","digger","dollar","dueler","duller","pallet","paltry","pander","pantry","piglet","pillar","poetry","polder","ponder","puller","pulley","punter","waggle","wallet","wander","wangle","wiggle","wiggly","wilder","wildly","willer","willet","winder","winger","winter","wintry","wonder"]},{"answer":"bottle","words":["bottle","matter","budget","policy","easily","ensure"],"valid":["badger","batter","battle","bodice","bodily","bottle","budget","busily","buster","bustle","butter","easier","easily","endure","ensure","entice","entire","malice","master","matter","mature","module","mostly","motile","mottle","muster","mutter","paltry","pastry","patter","police","policy","poster","potter","putter"]},{"answer":"ribbon","words":["ribbon","gallon","remove","bitter","tablet","tumble"],"valid":["babble","baboon","baller","ballet","ballot","batten","batter","battle","better","bettor","biller","billet","bitten","bitter","bubble","bumble","butler","butter","button","gabble","gallon","gamble","getter","gibbon","gimlet","gullet","gutter","rabble","ramble","ratter","rattle","remove","ribbon","rubber","rubble","rumble","tablet","taller","tatter","tattle","teller","tiller","timber","titter","tittle","tumble"]},{"answer":"castle","words":["castle","bobble","cowboy","latest","fisher","better"],"valid":["babble","bather","batter","battle","better","bettor","bitter","bobber","bobble","bother","bottle","caster","castle","castor","cattle","cobble","costly","cowboy","faster","father","fatter","fester","fetter","fibber","fisher","fitter","foster","lasher","lastly","lately","latest","lather","latter","letter","lister","litter","little","lowboy"]},{"answer":"pepper","words":["pepper","pallet","settle","gaping","simple","dollar"],"valid":["damper","dapper","dapple","dating","dimple","dipper","dollar","doting","dotter","gaming","gaping","gating","getter","gimlet","paling","pallet","pamper","patter","pellet","pepper","petter","piling","pillar","pimple","piping","poplar","popper","poppet","potter","saline","sallee","sample","sapper","seller","septet","settee","setter","settle","simile","simper","simple","siping","sipper","sitter"]},{"answer":"mother","words":["mother","ladder","medium","police","little","highly"],"valid":["halter","hatter","helium","higher","highly","hitter","holder","hotter","ladder","lather","latter","letter","litter","little","madder","malice","matter","meddle","medium","melter","mettle","middle","milder","mildly","molder","mother","motile","mottle","paddle","patter","peddle","petter","podium","polder","police","policy","pother","potter"]},{"answer":"button","words":["button","matter","binder","cuddle","follow","modern"],"valid":["balder","baller","banter","batten","batter","battle","bidder","biller","billow","binder","bitten","bitter","bolden","bottle","bundle","butler","butter","button","caller","callow","candle","candor","canter","canton","cantor","cattle","cinder","coddle","colder","colter","condor","cotton","cuddle","culler","cutler","cutter","fallen","faller","fallow","falter","fatten","fatter","fiddle","filler","filter","finder","fitter","fodder","folder","follow","fuller","madden","madder","mallee","mallow","mantle","matter","midden","middle","milder","mildew","minder","minter","mitten","modern","molder","molten","mottle","muddle","muller","mutter","mutton"]},{"answer":"summer","words":["summer","senior","cuddle","family","normal","cancel"],"valid":["cancel","cancer","candle","candor","carder","coddle","condor","cormel","cuddle","cuddly","curdle","family","farmer","fencer","fender","fodder","fondly","formal","former","normal","saddle","sandal","sander","sender","senile","senior","serial","summer","sundae","sunder"]},{"answer":"hammer","words":["hammer","sailor","highly","bumble","submit","toilet"],"valid":["babble","bailer","bailie","bobber","bobble","boiler","bubble","bubbly","bugler","bumble","bummer","hailer","hamlet","hammer","higher","highly","hobble","humble","humbly","hummer","sailer","sailor","simmer","somber","sublet","submit","summer","summit","tablet","tailor","timber","toiler","toilet","tomboy","tumble"]}];/*END*/
+</script>
+<script>
+/*LOGIC*/
+const LAUNCH = '2026-12-10', MAX_TRIES = 5;
+function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h>>>0}
+function dayNumber(ds){const p=ds.split('-').map(Number),q=LAUNCH.split('-').map(Number);return Math.round((Date.UTC(p[0],p[1]-1,p[2])-Date.UTC(q[0],q[1]-1,q[2]))/864e5)}
+function dailyPick(ds,n){const day=dayNumber(ds);return {day,set:((day%n)+n)%n}}
+function feedback(guess,answer){return guess.split('').map((c,i)=>c===answer[i])}
+function scoreOf(triesUsed,firstGreens,won){return won?(6-triesUsed)*100+20*firstGreens:0}
+function checkGuess(guess,valid,prior){if(typeof guess!=='string'||!/^[a-z]{6}$/.test(guess)||!valid.has(guess))return 'Not a word';if(prior.includes(guess))return 'Already tried';return ''}
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+function faceOrders(seed){const r=rng(seed);return [0,1,2,3,4,5].map(()=>{const o=[0,1,2,3,4,5];for(let i=5;i>0;i--){const j=Math.floor(r()*(i+1));[o[i],o[j]]=[o[j],o[i]]}return o})}
+function shareGrid(guesses){return guesses.map(g=>g.g.map(x=>x?'\u{1F7E9}':'⬜').join('')).join('\n')}
+/* Cube orientation. Axes as in CSS: x right, y down, z toward the player.
+   A cube's orientation is a 3x3 rotation (one of 24). Faces in order F,U,B,D,R,L:
+   n = outward normal, u = the glyph's up, r = the glyph's right, all in the cube's own frame. */
+const FACES=[{n:[0,0,1],u:[0,-1,0],r:[1,0,0]},{n:[0,-1,0],u:[0,0,-1],r:[1,0,0]},{n:[0,0,-1],u:[0,-1,0],r:[-1,0,0]},
+             {n:[0,1,0],u:[0,0,1],r:[1,0,0]},{n:[1,0,0],u:[0,-1,0],r:[0,0,-1]},{n:[-1,0,0],u:[0,-1,0],r:[0,0,1]}];
+const mmul=(A,B)=>A.map(row=>[0,1,2].map(j=>row[0]*B[0][j]+row[1]*B[1][j]+row[2]*B[2][j]));
+const mv=(M,v)=>M.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
+const veq=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+/* axis x, dir +1 = roll up (bottom face comes to the front); axis y, dir +1 = spin right (left face comes to the front) */
+function rotM(axis,dir){return axis==='x'?(dir>0?[[1,0,0],[0,0,-1],[0,1,0]]:[[1,0,0],[0,0,1],[0,-1,0]]):(dir>0?[[0,0,1],[0,1,0],[-1,0,0]]:[[0,0,-1],[0,1,0],[1,0,0]])}
+const ALL24=(()=>{const out=[[[1,0,0],[0,1,0],[0,0,1]]],key=M=>M.join();const seen=new Set([key(out[0])]);
+  for(let i=0;i<out.length;i++)for(const R of [rotM('x',1),rotM('y',1)]){const N=mmul(R,out[i]);if(!seen.has(key(N))){seen.add(key(N));out.push(N)}}return out})();
+const frontFace=M=>FACES.findIndex(f=>veq(mv(M,f.n),[0,0,1]));
+const canon=j=>ALL24.find(M=>veq(mv(M,FACES[j].n),[0,0,1])&&veq(mv(M,FACES[j].u),[0,-1,0]));
+/* quarter turns for each face's letter so the front one reads upright and the others are
+   already upright for the turn that would bring them to the front */
+function glyphTurns(M){return FACES.map(f=>{const N=mv(M,f.n),want=N[2]===1||N[0]!==0||N[2]===-1?[0,-1,0]:N[1]===-1?[0,0,-1]:[0,0,1];
+  for(let k=0;k<4;k++){const s=[0,1,0,-1][k],c=[1,0,-1,0][k],v=[0,1,2].map(a=>s*f.r[a]+c*f.u[a]);if(veq(mv(M,v),want))return k}return 0})}
+/*ENDLOGIC*/
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const COLORS=['lilac','peach','sun','sky','pink','coral'];
+const SHAPES=['M20 3a17 17 0 1 1 0 34a17 17 0 1 1 0-34z','M14 3h12a11 11 0 0 1 11 11v12a11 11 0 0 1-11 11H14A11 11 0 0 1 3 26V14A11 11 0 0 1 14 3z','M24 1L6 23h12l-4 16 20-24H22z','M20 4c2 0 3 1 4 3l13 25c1 3 0 5-3 5H6c-3 0-4-2-3-5L16 7c1-2 2-3 4-3z','M4 33a16 16 0 0 1 32 0c0 3-2 4-4 4H8c-2 0-4-1-4-4z','M20 2c5 0 7 5 11 6s7 6 5 11 2 9-2 13-9 2-14 4-9-1-12-5-1-8-3-12 2-9 6-11 4-6 9-6z'];
+const EYE_Y=[18,19,24,26,27,19];
+function face(shape,color,mood){
+  const y=EYE_Y[shape],m=y+7,st='fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"';
+  let e,mo;
+  if(mood==='happy'){e=`<path ${st} d="M12 ${y+1}q3-4 6 0M22 ${y+1}q3-4 6 0"/>`;mo=`<path ${st} d="M14 ${m-1}q6 6 12 0"/>`}
+  else if(mood==='shock'){e=`<circle cx="15" cy="${y}" r="2" fill="#111"/><circle cx="25" cy="${y}" r="2" fill="#111"/>`;mo=`<path ${st} d="M14 ${m+1}q1.5-3 3 0t3 0t3 0t3 0"/>`}
+  else if(mood==='sad'){e=`<path ${st} d="M12 ${y-1}l5 2M28 ${y-1}l-5 2"/>`;mo=`<path ${st} d="M15 ${m+2}q5-5 10 0"/>`}
+  else{e=`<path ${st} d="M12 ${y}q3 3 6 0M22 ${y}q3 3 6 0"/>`;mo=`<path ${st} d="M18 ${m}h4"/>`}
+  return `<path d="${SHAPES[shape]}" fill="var(--${color})"/>${e}${mo}`;
+}
+const svgFace=(s,c,m)=>`<svg viewBox="0 0 40 40">${face(s,c,m)}</svg>`;
+
+/* start screen pile: big shapes heaped on the card's bottom edge, back to front */
+{
+  const K='fill="none" stroke="#111" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"';
+  const F=(x,y,s,m)=>{
+    const L=x-s,R=x+s;
+    if(m==='content')return `<path ${K} d="M${L-9} ${y}q9 9 18 0M${R-9} ${y}q9 9 18 0M${x-s*.85} ${y+s*.75}q${s*.85} ${s*.8} ${s*1.7} 0"/>`;
+    if(m==='happy')return `<path ${K} d="M${L-9} ${y+4}q9-11 18 0M${R-9} ${y+4}q9-11 18 0M${x-s} ${y+s*.7}q${s} ${s} ${s*2} 0"/>`;
+    if(m==='grumpy')return `<path ${K} d="M${L-10} ${y-6}l17 7M${R+10} ${y-6}l-17 7M${x-s*.7} ${y+s+6}q${s*.7}-${s*.55} ${s*1.4} 0"/><circle cx="${L+1}" cy="${y+8}" r="3.6" fill="#111"/><circle cx="${R-1}" cy="${y+8}" r="3.6" fill="#111"/>`;
+    if(m==='shock')return `<circle cx="${L}" cy="${y}" r="5" fill="#111"/><circle cx="${R}" cy="${y}" r="5" fill="#111"/><ellipse ${K} cx="${x}" cy="${y+s*.95}" rx="8" ry="10"/>`;
+    if(m==='squint')return `<path ${K} d="M${L-8} ${y-8}l12 8-12 8M${R+8} ${y-8}l-12 8 12 8M${x-s*.6} ${y+s+2}q${s*.6} 7 ${s*1.2} 0"/>`;
+    if(m==='sleepy')return `<path ${K} d="M${L-9} ${y}q9 8 18 0M${R-9} ${y}q9 8 18 0"/><circle ${K} cx="${x}" cy="${y+s*.9}" r="5"/>`;
+    return `<circle cx="${L}" cy="${y}" r="4.5" fill="#111"/><circle cx="${R}" cy="${y}" r="4.5" fill="#111"/><path ${K} d="M${x-s*.8} ${y+s*.9}q${s*.4}-6 ${s*.8} 0t${s*.8} 0"/>`;
+  };
+  const blob=(cx,cy,r)=>'M'+Array.from({length:73},(_,i)=>{const a=i/72*Math.PI*2,q=r*(1+.075*Math.sin(a*7));return `${(cx+q*Math.cos(a)).toFixed(1)} ${(cy+q*Math.sin(a)).toFixed(1)}`}).join('L')+'Z';
+  const S=[
+    [`<circle cx="322" cy="92" r="84" fill="var(--lilac)"/>`,F(306,86,20,'shock')],
+    [`<circle cx="150" cy="100" r="86" fill="var(--mint)"/>`,F(150,96,22,'content')],
+    [`<path d="${blob(20,218,80)}" fill="var(--pink)"/>`,F(64,212,15,'worried')],
+    [`<rect x="284" y="136" width="140" height="140" rx="40" transform="rotate(10 354 206)" fill="var(--peach)"/>`,F(332,196,18,'grumpy')],
+    [`<path d="M246 112L141 236H201L169 340L281 200H219Z" fill="var(--sun)" stroke="var(--sun)" stroke-width="12" stroke-linejoin="round"/>`,F(205,212,15,'happy')],
+    [`<circle cx="100" cy="362" r="102" fill="var(--sky)"/>`,F(104,314,20,'sleepy')],
+    [`<path d="M300 246L420 410H180Z" fill="var(--coral)" stroke="var(--coral)" stroke-width="26" stroke-linejoin="round"/>`,F(300,332,18,'squint')],
+  ];
+  $('pile').innerHTML='<g transform="translate(200 430) scale(1.18) translate(-200 -360)">'+S.map((p,i)=>`<g class="t" style="animation-delay:${i*80}ms">${p[0]}${p[1]}</g>`).join('')+'</g>';
+}
+$('steps').querySelectorAll('li[data-s]').forEach(li=>li.firstElementChild.innerHTML=svgFace(+li.dataset.s,li.dataset.c,li.dataset.m));
+
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const t=new Date();return `${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`};
+const KEY=d=>'tumble2:'+d;
+const load=d=>{try{return JSON.parse(localStorage.getItem(KEY(d)))}catch(e){return null}};
+const save=()=>{if(state&&state.mode==='daily'){try{localStorage.setItem(KEY(state.date),JSON.stringify(state))}catch(e){}}};
+
+let state=null,orders,cubesL,valid,answer,sel=0,busy=false,holdEnd=false,pending=new Set(),anim=[];
+const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FACE_CSS=['','rotateX(90deg) ','rotateY(180deg) ','rotateX(-90deg) ','rotateY(90deg) ','rotateY(-90deg) '];
+const mat=M=>`matrix3d(${M[0][0]},${M[1][0]},${M[2][0]},0,${M[0][1]},${M[1][1]},${M[2][1]},0,${M[0][2]},${M[1][2]},${M[2][2]},0,0,0,0,1)`;
+
+function newDaily(){const d=today(),p=dailyPick(d,PUZZLE_SETS.length);return fresh('daily',d,p.set,hashStr('faces'+d))}
+function newPractice(){const r=Math.random;return fresh('practice',today(),Math.floor(r()*PUZZLE_SETS.length),Math.floor(r()*1e9))}
+function fresh(mode,date,set,seed){
+  const r=rng(seed^0x5bd1e995);
+  return {mode,date,set,seed,pos:[0,1,2,3,4,5].map(()=>Math.floor(r()*6)),guesses:[],status:'play'};
+}
+function setup(s){
+  state=s;const P=PUZZLE_SETS[s.set];
+  answer=P.answer;valid=new Set(P.valid.filter(w=>/^[a-z]{6}$/.test(w)));
+  orders=faceOrders(s.seed);
+  cubesL=orders.map((o,i)=>o.map(k=>P.words[k][i]));
+  /* orientation per cube; games saved before cubes could spin only have pos */
+  if(!Array.isArray(s.ori)||s.ori.length!==6)s.ori=s.pos.map(p=>canon(p));
+  /* never open on a real word */
+  for(let k=0;s.status==='play'&&!s.guesses.length&&valid.has(word())&&k<36;k++){const c=k%6;s.pos[c]=(s.pos[c]+1)%6;s.ori[c]=canon(s.pos[c])}
+  s.pos=s.ori.map(frontFace);
+  anim.forEach(a=>a&&a.cancel());anim=[];pending=new Set();holdEnd=false;busy=false;
+  sel=locked().indexOf(false);if(sel<0)sel=0;
+  buildCubes();render();
+}
+const word=()=>state.pos.map((p,i)=>cubesL[i][p]).join('');
+const locked=()=>[0,1,2,3,4,5].map(i=>state.guesses.some(g=>g.g[i]));
+
+function buildCubes(){
+  $('cubes').innerHTML=cubesL.map((c,i)=>`<button type="button" class="cell" data-i="${i}" style="--c:var(--${COLORS[i]})"><div class="tilt"><div class="cube">${c.map((ch,j)=>`<div class="f" style="transform:${FACE_CSS[j]}translateZ(calc(var(--s,50px)/2))"><span class="g">${ch}</span></div>`).join('')}</div></div></button>`).join('');
+  [...$('cubes').children].forEach((el,i)=>{paint(i);bindCell(el,i)});
+  sizeCubes();
+}
+/* draw cube i at its stored orientation: letters counter-rotated, front face marked */
+function paint(i){
+  const el=$('cubes').children[i],M=state.ori[i],ks=glyphTurns(M);
+  el.querySelector('.cube').style.transform=mat(M);
+  el.querySelectorAll('.f').forEach((f,j)=>{const N=mv(M,FACES[j].n);
+    f.firstChild.style.transform=`rotate(${ks[j]*90}deg)`;
+    f.classList.toggle('k',N[2]===1);f.classList.toggle('tp',N[1]===-1);f.classList.toggle('sd',N[0]!==0)});
+}
+/* axis 'x' rolls (dir 1 = up), axis 'y' spins (dir 1 = right) */
+function turn(i,axis,dir){
+  if(!state||state.status!=='play'||locked()[i])return;
+  const cube=$('cubes').children[i].querySelector('.cube');
+  if(anim[i]){anim[i].cancel();anim[i]=null;cube.classList.remove('moving');paint(i)}
+  const M=state.ori[i],M2=mmul(rotM(axis,dir),M);
+  state.ori[i]=M2;state.pos[i]=frontFace(M2);
+  cube.style.transform=mat(M2);
+  if(reduced())paint(i);
+  else{
+    const fn=axis==='x'?'rotateX':'rotateY';
+    cube.classList.add('moving');
+    const a=cube.animate([{transform:`${fn}(0deg) ${mat(M)}`},{transform:`${fn}(${dir*90}deg) ${mat(M)}`}],{duration:300,easing:'cubic-bezier(.2,.75,.3,1)'});
+    anim[i]=a;a.onfinish=()=>{if(anim[i]===a){anim[i]=null;cube.classList.remove('moving');paint(i)}};
+  }
+  sel=i;render();save();
+}
+function bindCell(el,i){
+  let p0=null;
+  el.addEventListener('pointerdown',e=>{p0={x:e.clientX,y:e.clientY};try{el.setPointerCapture(e.pointerId)}catch(_){}});
+  el.addEventListener('pointerup',e=>{if(!p0)return;const dx=e.clientX-p0.x,dy=e.clientY-p0.y,ax=Math.abs(dx),ay=Math.abs(dy);p0=null;sel=i;
+    if(Math.max(ax,ay)<20)turn(i,'x',1);else if(ax>ay)turn(i,'y',dx>0?1:-1);else turn(i,'x',dy<0?1:-1);
+    render()});
+  el.addEventListener('pointercancel',()=>{p0=null});
+  el.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(e.key===' ')turn(i,'x',1);else submit()}});
+}
+function sizeCubes(){const c=$('cubes').firstElementChild;if(!c)return;const w=c.clientWidth;$('board').style.setProperty('--s',Math.max(30,Math.min(62,Math.round(w*.84)))+'px')}
+const ro=new ResizeObserver(sizeCubes);ro.observe($('cubes'));
+
+const shown=()=>locked().map((l,i)=>l&&!pending.has(i));
+function moods(shock){
+  const L=shown(),done=holdEnd?'play':state.status;
+  $('moods').innerHTML=L.map((l,i)=>{
+    const m=shock?'shock':l?'happy':done==='lost'?'sad':done==='won'?'happy':'sleepy';
+    return `<div class="mood ${m}">${svgFace(i,l?'mint':COLORS[i],m)}</div>`;
+  }).join('');
+}
+function render(){
+  const L=shown(),n=state.guesses.length,w=word();
+  [...$('cubes').children].forEach((el,i)=>{
+    el.classList.toggle('lock',L[i]);el.classList.toggle('sel',i===sel&&state.status==='play'&&!holdEnd);
+    el.setAttribute('aria-label',`Cube ${i+1}, showing ${w[i].toUpperCase()}${L[i]?', locked':''}`);
+    el.setAttribute('aria-disabled',L[i]||state.status!=='play'?'true':'false');
+  });
+  moods(false);
+  $('when').textContent=state.mode==='daily'?`Daily · ${new Date(state.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}`:'Practice puzzle';
+  if($('cur'))$('cur').textContent=w.toUpperCase();
+  const t=Math.min(n+1,MAX_TRIES);
+  $('tryBig').innerHTML=state.status==='play'?`Try ${t} <small>of ${MAX_TRIES}</small>`:`${n} <small>used</small>`;
+  $('dots').innerHTML=Array.from({length:MAX_TRIES},(_,k)=>`<i class="${k<n?'u':''}"></i>`).join('');
+  const g=L.filter(Boolean).length;
+  $('lockBig').innerHTML=`${g}<small>/6</small>`;
+  $('lockSub').textContent=g===6?'All locked':g?`${6-g} still turning`:'No greens yet';
+  $('ask').textContent=state.status==='won'?'Cracked it!':state.status==='lost'?'So close.':n?'Keep turning':'Spell a word to start';
+  $('calSub').textContent=`${n} of ${MAX_TRIES}`;
+  $('hist').innerHTML=Array.from({length:MAX_TRIES},(_,r)=>{const G=state.guesses[r];return `<div class="row"><b>${r+1}</b>${[0,1,2,3,4,5].map(i=>G?`<span class="sq ${G.g[i]?'y':'n'}">${G.w[i]}</span>`:'<span class="sq e"></span>').join('')}</div>`}).join('');
+  $('hist').setAttribute('aria-label',state.guesses.map((G,r)=>`Guess ${r+1} ${G.w}: ${G.g.filter(Boolean).length} green`).join('. '));
+  if(state.status!=='play'&&!holdEnd)endCard();
+}
+function endCard(){
+  const won=state.status==='won',n=state.guesses.length,first=state.guesses[0]?state.guesses[0].g.filter(Boolean).length:0,sc=scoreOf(n,first,won);
+  const P=PUZZLE_SETS[state.set];
+  $('action').innerHTML=`<div class="end" style="background:var(--${won?'mint':'sun'})">
+    <h2>${won?`Solved in ${n} ${n===1?'try':'tries'}`:'Out of tries'}</h2>
+    <div class="score">${sc}<small> pts</small></div>
+    <p>${won?`${(6-n)*100} for tries left + ${first*20} for ${first} first-guess ${first===1?'green':'greens'}.`:'The answer was'}</p>
+    <div class="ans" aria-label="Answer ${answer}">${[...answer].map(c=>`<span>${c}</span>`).join('')}</div>
+    <p>The answer and its five cousins. These cubes could also spell ${P.valid.length-6} other words.</p>
+    <div class="six">${P.words.map(w=>`<span class="${w===answer?'a':''}">${w}</span>`).join('')}</div>
+    <div class="endbtns"><button class="pill" id="share" type="button"><span>Share result</span><span class="arr"><svg viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><button class="ghost" id="again" type="button">Practice puzzle</button></div>
+    ${state.mode==='daily'?`<div class="next"><span id="next"></span><button class="linkbtn" id="reset2" type="button">Reset today</button></div>`:''}</div>`;
+  $('share').onclick=share;if($('reset2'))$('reset2').onclick=resetToday;$('again').onclick=()=>{setup(newPractice());resetAction()};
+  tick();
+}
+function tick(){const el=$('next');if(!el)return;const t=new Date(),m=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1)-t;el.textContent=`New cubes in ${Math.floor(m/36e5)}h ${Math.floor(m/6e4)%60}m`}
+setInterval(tick,30000);
+const ACTION=$('action').innerHTML;
+function resetAction(){$('action').innerHTML=ACTION;$('submit').onclick=submit;render()}
+
+let tt;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1500)}
+function submit(){
+  if(state.status!=='play'||busy)return;
+  const w=word(),err=checkGuess(w,valid,state.guesses.map(g=>g.w));
+  if(err){toast(err);const c=$('cubes');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');moods(true);setTimeout(()=>moods(false),1000);return}
+  const before=locked(),g=feedback(w,answer);state.guesses.push({w,g});
+  if(g.every(Boolean))state.status='won';else if(state.guesses.length>=MAX_TRIES)state.status='lost';
+  const L=locked();sel=L.indexOf(false,sel)>=0?L.indexOf(false,sel):Math.max(0,L.indexOf(false));
+  save();
+  if(state.status==='play')toast(`${g.filter(Boolean).length} green`);
+  celebrate([0,1,2,3,4,5].filter(i=>L[i]&&!before[i]),before);
+}
+/* newly locked cubes flip to mint left to right; a win adds a hop, a bounce and confetti */
+const TILT='rotateX(-16deg) rotateY(-14deg)';
+function celebrate(fresh,before){
+  const won=state.status==='won',done=state.status!=='play',rm=reduced(),STEP=110,FLIP=400;
+  pending=new Set(fresh);holdEnd=done;busy=true;render();
+  const sb=$('submit');if(sb){sb.disabled=true;sb.setAttribute('aria-disabled','true')}
+  const count=()=>{const g=shown().filter(Boolean).length;$('lockBig').innerHTML=`${g}<small>/6</small>`;$('lockSub').textContent=g===6?'All locked':g?`${6-g} still turning`:'No greens yet'};
+  const cells=[...$('cubes').children];
+  const setMood=(i,m)=>{const el=$('moods').children[i];el.className='mood '+m;el.innerHTML=svgFace(i,'mint',m)};
+  const order=won?[0,1,2,3,4,5]:fresh;
+  order.forEach((i,k)=>setTimeout(()=>{
+    const tilt=cells[i].querySelector('.tilt');
+    if(fresh.includes(i)){
+      const land=()=>{pending.delete(i);cells[i].classList.add('lock');setMood(i,'happy');count()};
+      if(rm)land();
+      else{setTimeout(land,FLIP*.45);
+        const cb=cells[i].querySelector('.cube');cb.classList.add('moving');
+        tilt.animate([{transform:`translateY(0px) ${TILT} scale(1)`},{transform:`translateY(-16px) rotateX(-16deg) rotateY(166deg) scale(1.08)`,offset:.5},{transform:`translateY(0px) rotateX(-16deg) rotateY(346deg) scale(1)`}],{duration:FLIP,easing:'ease-out'}).onfinish=()=>{if(!anim[i])cb.classList.remove('moving')}}
+    }else if(!rm)tilt.animate([{transform:`translateY(0px) ${TILT}`},{transform:`translateY(-9px) ${TILT}`},{transform:`translateY(0px) ${TILT}`}],{duration:280,easing:'ease-out'});
+  },rm?0:k*STEP));
+  const waveEnd=rm?300:Math.max(0,order.length-1)*STEP+FLIP;
+  if(won&&!rm)setTimeout(()=>{$('cubes').animate([{transform:'translateY(0)'},{transform:'translateY(-12px)'},{transform:'translateY(0)'}],{duration:380,easing:'ease-out'});confetti()},waveEnd);
+  setTimeout(()=>{pending.clear();holdEnd=false;busy=false;const b=$('submit');if(b){b.disabled=false;b.removeAttribute('aria-disabled')}render()},done?(won&&!rm?waveEnd+300:waveEnd+150):waveEnd);
+}
+function confetti(){
+  const box=$('confetti'),cols=['lilac','peach','sun','sky','pink','coral','mint'];
+  const W=box.clientWidth||360;
+  for(let k=0;k<36;k++){
+    const d=document.createElement('div');
+    d.innerHTML=`<svg viewBox="0 0 40 40"><path d="${SHAPES[k%6]}" fill="var(--${cols[k%7]})"/></svg>`;
+    const p=d.firstChild;box.appendChild(p);
+    /* start spread along the word, fly up and out, then drift down over the cubes */
+    const sx=(Math.random()-.5)*W*.8,a=-Math.PI/2+(Math.random()-.5)*Math.PI*1.3,r=70+Math.random()*110,x=sx+Math.cos(a)*r,y=Math.sin(a)*r,rot=(Math.random()-.5)*620,sc=.65+Math.random()*.7;
+    p.animate([{transform:`translate(${sx}px,0) rotate(0deg) scale(.2)`,opacity:1},{transform:`translate(${x}px,${y}px) rotate(${rot}deg) scale(${sc})`,opacity:1,offset:.55},{transform:`translate(${x*1.05}px,${y+90}px) rotate(${rot*1.3}deg) scale(${sc})`,opacity:0}],{duration:1300+Math.random()*400,easing:'cubic-bezier(.15,.7,.3,1)'}).onfinish=()=>p.remove();
+  }
+}
+async function share(){
+  const n=state.guesses.length,won=state.status==='won';
+  const head=state.mode==='daily'?`Tumble #${dayNumber(state.date)+1}`:'Tumble practice';
+  const txt=`${head} ${won?n:'X'}/${MAX_TRIES}\n${shareGrid(state.guesses)}`;
+  try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard')}catch(e){toast('Copy blocked here')}
+}
+
+document.addEventListener('keydown',e=>{
+  if(!$('sheet').hidden){if(e.key==='Escape')closeHow();return}
+  if($('game').hidden||!state||state.status!=='play')return;
+  if(e.target.closest&&e.target.closest('button')&&!e.target.closest('.cell')&&(e.key==='Enter'||e.key===' '))return;
+  const k=e.key;
+  if((k==='ArrowLeft'||k==='ArrowRight')&&e.shiftKey){e.preventDefault();turn(sel,'y',k==='ArrowRight'?1:-1)}
+  else if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();sel=(sel+(k==='ArrowLeft'?5:1))%6;render();$('cubes').children[sel].focus()}
+  else if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();turn(sel,'x',k==='ArrowUp'?1:-1)}
+  else if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&(k==='a'||k==='A'||k==='d'||k==='D')){e.preventDefault();turn(sel,'y',k==='d'||k==='D'?1:-1)}
+  else if(k==='Enter'){e.preventDefault();submit()}
+});
+
+function show(v){$('home').hidden=v!=='home';$('game').hidden=v!=='game';if(v==='home')homeLabel()}
+function homeLabel(){const s=load(today());$('playLab').textContent=!s?'Play today':s.status==='play'?'Keep going':"See today's result";$('reset1').hidden=!(s&&s.status!=='play')}
+/* replay today: forget today's saved game and start it again at try 1 (no confirm dialogs) */
+function resetToday(){try{localStorage.removeItem(KEY(today()))}catch(e){}setup(newDaily());resetAction();save();show('game');toast('Fresh start')}
+function openDaily(){const s=load(today());const st=s&&PUZZLE_SETS[s.set]?s:newDaily();setup(st);if(st.status==='play')resetAction();show('game')}
+let lastFocus=null;
+function openHow(){lastFocus=document.activeElement;$('sheet').hidden=false;$('close').focus()}
+function closeHow(){$('sheet').hidden=true;try{localStorage.setItem('tumble:seenHow','1')}catch(e){}lastFocus&&lastFocus.focus()}
+$('play').onclick=()=>{openDaily();let seen=null;try{seen=localStorage.getItem('tumble:seenHow')}catch(e){}if(!seen)openHow()};
+$('practice').onclick=()=>{setup(newPractice());resetAction();show('game')};
+$('reset1').onclick=resetToday;$('how1').onclick=openHow;$('how2').onclick=openHow;$('close').onclick=closeHow;
+$('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))closeHow()});
+$('back').onclick=()=>show('home');
+$('submit').onclick=submit;
+
+/* ?reset (or #reset) clears every saved Tumble game, then tidies the address */
+{const q=new URLSearchParams(location.search);if(q.has('reset')||location.hash==='#reset'){try{Object.keys(localStorage).filter(k=>k.startsWith('tumble')).forEach(k=>localStorage.removeItem(k))}catch(e){}q.delete('reset');try{history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+(location.hash==='#reset'?'':location.hash))}catch(e){}}}
+window.claude?.hot?.snapshot?.(()=>({state,view:$('game').hidden?'home':'game'}));
+function start(data){
+  if(data&&data.state&&PUZZLE_SETS[data.state.set]){setup(data.state);if(data.state.status==='play')resetAction();show(data.view||'game')}
+  else show('home');
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
