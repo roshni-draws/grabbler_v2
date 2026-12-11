@@ -82,7 +82,11 @@ h1,h2{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0;text-wrap:
 .toast{position:absolute;left:50%;top:-6px;transform:translate(-50%,-6px);background:var(--btn);color:var(--btnInk);border-radius:999px;padding:8px 16px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:.2s;white-space:nowrap;z-index:5}
 .toast.on{opacity:1;transform:translate(-50%,-16px)}
 .go{display:flex;justify-content:center}
-.go .pill{width:100%;justify-content:space-between}
+.lockbtn{width:100%;min-height:58px;margin-bottom:6px;border-radius:15px;border:1.5px solid #4E9E4A;background:#A8E6A1;color:#111;font:700 20px/1 "Inter Tight",system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;box-shadow:0 6px 0 #5FB85A,0 6px 0 1.5px #4E9E4A,0 12px 20px rgba(46,94,44,.22);transition:transform .1s ease-out,box-shadow .1s ease-out,background-color .1s}
+.lockbtn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 7px 0 #5FB85A,0 7px 0 1.5px #4E9E4A,0 14px 22px rgba(46,94,44,.24)}
+.lockbtn:active:not(:disabled),.lockbtn.pressed:not(:disabled){transform:translateY(5px);box-shadow:0 1px 0 #5FB85A,0 1px 0 1.5px #4E9E4A,0 3px 6px rgba(46,94,44,.2)}
+.lockbtn:focus-visible{outline:3px solid #111;outline-offset:4px}
+.lockbtn:disabled{cursor:not-allowed;background:#E4E7E3;color:#5A6058;border-color:#C9CEC7;box-shadow:none;transform:translateY(4px)}
 .bento{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}
 .tile{border-radius:22px;padding:14px 16px;color:#111}
 .tile .lab{font-size:13px;font-weight:600;opacity:.75}
@@ -127,7 +131,7 @@ h1,h2{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0;text-wrap:
 .ex .sq{width:32px;font-size:15px}
 @media(max-height:720px){.hero h1{font-size:36px;margin-top:10px}.lede{display:none}}
 @media(min-width:700px){.wrap{align-items:center}.sheet{place-items:center}}
-@media(prefers-reduced-motion:reduce){.pile g.t,.shake,.mood.shock svg{animation:none}}
+@media(prefers-reduced-motion:reduce){.lockbtn,.lockbtn:hover:not(:disabled),.lockbtn:active:not(:disabled),.lockbtn.pressed:not(:disabled){transition:none;transform:none}.lockbtn:active:not(:disabled),.lockbtn.pressed:not(:disabled){background:#8BD685}.pile g.t,.shake,.mood.shock svg{animation:none}}
 </style>
 </head>
 <body>
@@ -162,7 +166,7 @@ h1,h2{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0;text-wrap:
   </div>
   <p class="hint">Swipe a cube up, down, left or right to turn it. A tap rolls it up.</p>
   <div id="action">
-    <div class="go"><button class="pill" id="submit" type="button"><span>Lock in <span id="cur"></span></span><span class="arr"><svg viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+    <div class="go"><button class="lockbtn" id="submit" type="button" aria-label="Lock in">Lock In</button></div>
   </div>
   <div class="bento">
     <div class="tile" style="background:var(--lilac)"><div class="lab">Tries</div><div class="big" id="tryBig">Try 1 <small>of 5</small></div><div class="dots" id="dots"></div></div>
@@ -341,7 +345,7 @@ function bindCell(el,i){
     if(Math.max(ax,ay)<20)turn(i,'x',1);else if(ax>ay)turn(i,'y',dx>0?1:-1);else turn(i,'x',dy<0?1:-1);
     render()});
   el.addEventListener('pointercancel',()=>{p0=null});
-  el.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(e.key===' ')turn(i,'x',1);else submit()}});
+  el.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(e.key===' ')turn(i,'x',1);else pressSubmit()}});
 }
 function sizeCubes(){const c=$('cubes').firstElementChild;if(!c)return;const w=c.clientWidth;$('board').style.setProperty('--s',Math.max(30,Math.min(62,Math.round(w*.84)))+'px')}
 const ro=new ResizeObserver(sizeCubes);ro.observe($('cubes'));
@@ -363,7 +367,7 @@ function render(){
   });
   moods(false);
   $('when').textContent=state.mode==='daily'?`Daily · ${new Date(state.date+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}`:'Practice puzzle';
-  if($('cur'))$('cur').textContent=w.toUpperCase();
+  if($('submit'))$('submit').setAttribute('aria-label','Lock in '+w.toUpperCase());
   const t=Math.min(n+1,MAX_TRIES);
   $('tryBig').innerHTML=state.status==='play'?`Try ${t} <small>of ${MAX_TRIES}</small>`:`${n} <small>used</small>`;
   $('dots').innerHTML=Array.from({length:MAX_TRIES},(_,k)=>`<i class="${k<n?'u':''}"></i>`).join('');
@@ -398,6 +402,8 @@ function resetAction(){$('action').innerHTML=ACTION;$('submit').onclick=submit;r
 
 let tt;
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1500)}
+/* Enter: show the button being pushed in, then submit */
+function pressSubmit(){const b=$('submit');if(!b||b.disabled||busy||reduced()){submit();return}b.classList.add('pressed');setTimeout(()=>{b.classList.remove('pressed');submit()},100)}
 function submit(){
   if(state.status!=='play'||busy)return;
   const w=word(),err=checkGuess(w,valid,state.guesses.map(g=>g.w));
@@ -461,7 +467,7 @@ document.addEventListener('keydown',e=>{
   else if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();sel=(sel+(k==='ArrowLeft'?5:1))%6;render();$('cubes').children[sel].focus()}
   else if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();turn(sel,'x',k==='ArrowUp'?1:-1)}
   else if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&(k==='a'||k==='A'||k==='d'||k==='D')){e.preventDefault();turn(sel,'y',k==='d'||k==='D'?1:-1)}
-  else if(k==='Enter'){e.preventDefault();submit()}
+  else if(k==='Enter'){e.preventDefault();pressSubmit()}
 });
 
 function show(v){$('home').hidden=v!=='home';$('game').hidden=v!=='game';if(v==='home')homeLabel()}
