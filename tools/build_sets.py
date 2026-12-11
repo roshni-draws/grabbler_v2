@@ -44,7 +44,7 @@ MAX_SETS = 14
 # [answer, partner1..partner5]. Run with --search to look for new sets instead.
 PINNED = [
     ["palace", "create", "pretty", "warmer", "boldly", "clutch"],
-    ["enigma", "engine", "boiler", "target", "become", "pagoda"],  # day 1 (2026-12-11); replaced garden at the user's request
+    ["letter", "sliver", "luxury", "feisty", "future", "piston"],  # day 1 (2026-12-11); replaced enigma (no enigma set leaves real stepping stones)
     ["silver", "sailor", "little", "mellow", "larvae", "forget"],
     ["candle", "temple", "cotton", "dating", "senior", "sudden"],
     ["market", "badger", "middle", "borrow", "fickle", "plight"],
@@ -273,6 +273,76 @@ def search(hub, fam, dictionary, common, rnd, familiar=frozenset()):
             break
     return best
 
+def cube_ok_relaxed(hub, words):
+    """Relaxed cube rule (set 1): 4 or 5 distinct letters, answer letter never the single most frequent."""
+    for i, c in enumerate(cubes_of(words)):
+        cnt = {}
+        for ch in c:
+            cnt[ch] = cnt.get(ch, 0) + 1
+        if not 4 <= len(cnt) <= 5:
+            return False
+        a = cnt[hub[i]]
+        if not any(v >= a for ch, v in cnt.items() if ch != hub[i]):
+            return False
+    return True
+
+def relaxed_search(hub, familiar, famcost, dictionary, common, seconds=240, seed=0):
+    """Rules, in priority order: >=30 valid words; every partner leaves >= STEP_MIN_RELAXED familiar
+    stepping stones; answer letter never the single most frequent; 4-5 letters per cube; each
+    partner overlaps the answer by 1 (two partners can't share a position, or that cube would hold
+    the answer's letter three times), so one answer position stays uncovered.
+    Local search maximising (min stepping stones, familiarity, valid words)."""
+    import time
+    rnd = random.Random(seed)
+    pool = [w for w in familiar if w != hub and w not in AVOID and not w.endswith("s")]
+    one = {i: [w for w in pool if overlap(w, hub) == 1 and w[i] == hub[i]] for i in range(6)}
+    words_c = sorted(w for w in dictionary if w in common and w not in BLOCK)
+    cache = {}
+    def evaluate(ps):
+        key = tuple(sorted(ps))
+        if key in cache:
+            return cache[key]
+        words = [hub] + list(ps)
+        bad = 0
+        for i, c in enumerate(cubes_of(words)):
+            cnt = {}
+            for ch in c:
+                cnt[ch] = cnt.get(ch, 0) + 1
+            a = cnt[hub[i]]
+            bad += (not 4 <= len(cnt) <= 5) + (not any(v >= a for ch, v in cnt.items() if ch != hub[i]))
+        if bad:
+            r = (-1000 * bad, 0, 0, None)
+        else:
+            sets_ = [set(c) for c in cubes_of(words)]
+            valid = {w for w in words_c if all(w[i] in sets_[i] for i in range(6))} | set(words)
+            steps = [len(f) for _, _, f in stepping(hub, words, valid, familiar)]
+            fam_ = -sum(famcost.get(w, 30) for w in ps)
+            if len(valid) < MIN_VALID:
+                r = (-500 + len(valid), 0, 0, None)
+            else:
+                r = (min(steps) * 100 + sum(min(x, 6) for x in steps), fam_, len(valid), (valid, steps))
+        cache[key] = r
+        return r
+    best, best_r, t0 = None, None, time.time()
+    while time.time() - t0 < seconds:
+        u = int(os.environ['U']) if os.environ.get('U') else rnd.randrange(6)   # the uncovered position
+        pos = [i for i in range(6) if i != u]
+        cur = [rnd.choice(one[i]) for i in pos]
+        cur_r = evaluate(cur)
+        for _ in range(400):
+            k = rnd.randrange(5)
+            cand = rnd.choice(one[pos[k]])
+            if cand in cur:
+                continue
+            nxt = cur[:k] + [cand] + cur[k + 1:]
+            r = evaluate(nxt)
+            if r[:3] >= cur_r[:3] or rnd.random() < 0.02:
+                cur, cur_r = nxt, r
+            if cur_r[3] and (best_r is None or cur_r[:3] > best_r[:3]):
+                best, best_r = list(cur), cur_r
+    ranked = sorted(((r[:3], list(k)) for k, r in cache.items() if r[3]), reverse=True)
+    return best, best_r, ranked
+
 def main():
     dictionary = load_dict()
     lex = lexicon(dictionary)
@@ -300,6 +370,25 @@ def main():
             fam[w] = 8 + 2 * r
     pool = sorted(fam)
     rnd = random.Random(2026)
+    if "--relaxed" in sys.argv:                # relaxed rules (used for set 1), print, write nothing
+        hub = sys.argv[sys.argv.index("--relaxed") + 1]
+        secs = int(os.environ.get("SECS", "240"))
+        best, r, ranked = relaxed_search(hub, familiar, fam, dictionary, common, secs, int(os.environ.get("SEED", "0")))
+        seen = set()
+        for score, ps in ranked:
+            k = tuple(sorted(ps))
+            if k in seen:
+                continue
+            seen.add(k)
+            words = [hub] + ps
+            valid = valid_words(words, dictionary, common)
+            print(f"score {score}: {words}  overlaps {[overlap(w, hub) for w in ps]}  cubes {cubes_of(words)}"
+                  f"  distinct {[len(set(c)) for c in cubes_of(words)]}  valid {len(valid)}")
+            for p, pat, f in stepping(hub, words, valid, familiar):
+                print(f"      {p}: {pat.upper()} -> {len(f)}: {' '.join(f)}")
+            if len(seen) >= int(os.environ.get("TOP", "3")):
+                break
+        return
     if "--hub" in sys.argv:                    # search one answer, print, write nothing
         hub = sys.argv[sys.argv.index("--hub") + 1]
         assert WORD_RE.match(hub) and hub in dictionary and hub in common, hub
